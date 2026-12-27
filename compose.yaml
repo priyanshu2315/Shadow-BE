@@ -1,0 +1,107 @@
+name: shadow
+
+x-app: &app
+  image: shadow-server:${SHADOW_VERSION:-local}
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 40s
+  shm_size: 1gb
+  security_opt:
+    - no-new-privileges:true
+  volumes:
+    - ./deploy/controls:/app/controls:ro
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+  environment:
+    NODE_ENV: production
+    PORT: 4000
+    DATABASE_URL: postgresql://shadow:${SHADOW_DB_PASSWORD:?Generate .env.server}@postgres:5432/shadow
+    REDIS_URL: redis://redis:6379
+    JWT_SECRET: ${SHADOW_JWT_SECRET:?Generate .env.server}
+    ENCRYPTION_KEY: ${SHADOW_ENCRYPTION_KEY:?Generate .env.server}
+    FRONTEND_URL: ${SHADOW_FRONTEND_URL:?Provide the public frontend URL}
+    CORS_ORIGINS: ${SHADOW_FRONTEND_URL:?Provide the frontend origin}
+    TRUST_PROXY_HOPS: ${SHADOW_PROXY_HOPS:-1}
+    REQUIRE_EMAIL_VERIFICATION: "true"
+    EMAIL_DRIVER: smtp
+    EMAIL_FROM: ${SHADOW_EMAIL_FROM:?Set the sender address}
+    SMTP_HOST: ${SHADOW_SMTP_HOST:?Set the SMTP host}
+    SMTP_PORT: ${SHADOW_SMTP_PORT:-587}
+    SMTP_USER: ${SHADOW_SMTP_USER:-}
+    SMTP_PASSWORD: ${SHADOW_SMTP_PASSWORD:-}
+    BRIDGE_MODE: live
+    BRIDGE_ORIGIN: https://bridge-beta.vayuz.com
+    BRIDGE_MEETING_LINKS: https://bridge-beta.vayuz.com/room?roomId={code}
+    BRIDGE_UI_FILE: ${SHADOW_UI_FILE:-}
+    BRIDGE_REQUIRE_AGENT_CLAIM: ${SHADOW_REQUIRE_AGENT_CLAIM:-true}
+    BRIDGE_MAX_CALLS: ${SHADOW_MAX_CALLS:-2}
+    EXECUTION_ENABLED: ${SHADOW_EXECUTION_ENABLED:-false}
+
+services:
+  postgres:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: shadow
+      POSTGRES_PASSWORD: ${SHADOW_ADMIN_PASSWORD:?Generate .env.server}
+      SHADOW_DB_PASSWORD: ${SHADOW_DB_PASSWORD:?Generate .env.server}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/init-db.sql:/docker-entrypoint-initdb.d/10-shadow.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "shadow"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-bookworm
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  migrate:
+    build:
+      context: .
+      target: migrate
+    image: shadow-migrate:${SHADOW_VERSION:-local}
+    environment:
+      DATABASE_URL: postgresql://shadow:${SHADOW_DB_PASSWORD:?Generate .env.server}@postgres:5432/shadow
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+  api:
+    <<: *app
+    build:
+      context: .
+      target: runtime
+    ports:
+      - "127.0.0.1:${SHADOW_API_PORT:-4000}:4000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+      start_period: 40s
+  worker:
+    <<: *app
+    command: ["node", "worker.js"]
+    pull_policy: never
+    healthcheck:
+      test: ["CMD", "node", "scripts/worker-health.js"]
+      interval: 20s
+      timeout: 8s
+      retries: 4
+      start_period: 40s
+
+volumes:
+  pgdata:
+  redisdata:

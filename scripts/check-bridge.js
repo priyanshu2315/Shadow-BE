@@ -2,6 +2,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import { keepMediaOff } from "../src/config/browser.js";
 import { findMeetingCode, parseLinkPattern } from "../src/utils/link-pattern.js";
 
 const origin = "https://bridge-beta.vayuz.com";
@@ -34,13 +35,14 @@ export async function readRoomControls(page) {
 }
 
 export async function openBridge(context) {
+  await keepMediaOff(context, origin);
   const page = await context.newPage();
   // Keep the check in one tab. Stop on an unknown sign-in destination.
   context.on("page", (popup) => popup.close().catch(() => {}));
   await context.route("**/*", (route) => {
     const request = route.request();
     if (request.isNavigationRequest() && !trusted(new URL(request.url()))) return route.abort();
-    return route.continue();
+    return route.fallback();
   });
   page.on("framenavigated", (frame) => {
     if (frame === page.mainFrame() && !trusted(new URL(frame.url()))) page.close().catch(() => {});

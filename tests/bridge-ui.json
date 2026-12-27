@@ -1,0 +1,16 @@
+{
+  "identifier": ".account",
+  "agent": ".agent",
+  "signedOut": ".guest",
+  "join": ".join",
+  "leave": ".leave",
+  "joined": ".joined",
+  "waiting": ".waiting",
+  "microphoneOff": ".mic-off",
+  "cameraOff": ".cam-off",
+  "denied": ".denied",
+  "removed": ".removed",
+  "ended": ".ended",
+  "notFound": ".not-found",
+  "reconnecting": ".reconnecting"
+}

@@ -1,11 +1,14 @@
 import { once } from "node:events";
 import { Queue } from "bullmq";
+import { env } from "./env.js";
 import { logger } from "./logger.js";
 import { createProducerConnection } from "./redis.js";
 
-export const QUEUE_NAME = "shadow";
+// Separate names, so a simulated and a live worker can share one Redis.
+export const QUEUE_NAME = env.BRIDGE_MODE === "live" ? "shadow-live" : "shadow";
 
 const connection = createProducerConnection("queue");
+export const queueConnected = () => connection.status === "ready";
 let opening;
 
 async function open() {

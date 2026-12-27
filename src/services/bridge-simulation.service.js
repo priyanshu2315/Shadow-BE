@@ -9,26 +9,33 @@ export const TEST_PASSWORDS = Object.freeze({
   unavailable: "bridge-down",
 });
 
-// Any identifier works with a test password. Returns null on success, otherwise a reason.
-export async function verifyCredentials({ password }) {
-  if (password === TEST_PASSWORDS.valid) return null;
-  if (password === TEST_PASSWORDS.verificationRequired) return "VERIFICATION_REQUIRED";
-  if (password === TEST_PASSWORDS.unavailable) return "BRIDGE_UNAVAILABLE";
-  return "INVALID_CREDENTIALS";
+export const TEST_AGENT_TOKEN = "bridge-agent-demo";
+
+// Only the synthetic token maps to the demo agent. Never read identity from an unverified JWT.
+export async function verifyCredentials({ agentToken, identifier, password }) {
+  if (agentToken !== undefined) {
+    return agentToken === TEST_AGENT_TOKEN ? { identifier: "AGENT1001" } : { problem: "INVALID_CREDENTIALS" };
+  }
+  if (password === TEST_PASSWORDS.valid) return { identifier };
+  if (password === TEST_PASSWORDS.verificationRequired) return { problem: "VERIFICATION_REQUIRED" };
+  if (password === TEST_PASSWORDS.unavailable) return { problem: "BRIDGE_UNAVAILABLE" };
+  return { problem: "INVALID_CREDENTIALS" };
 }
 
 const LOGIN_PROBLEMS = { EXPIRED: "LOGIN_EXPIRED", VERIFICATION_REQUIRED: "VERIFICATION_REQUIRED" };
 
+const sessionProblem = async (settings, credentials) =>
+  LOGIN_PROBLEMS[settings.loginState] ?? (await verifyCredentials(credentials)).problem ?? null;
+
 // Returns null when the saved sign-in still works, otherwise a reason.
 export async function checkSession({ userId, credentials }) {
-  const settings = await simulationRepository.find(userId);
-  return LOGIN_PROBLEMS[settings.loginState] ?? (await verifyCredentials(credentials));
+  return sessionProblem(await simulationRepository.find(userId), credentials);
 }
 
 // Possible answers: ADMITTED, WAITING, RETRY (temporary network problem) or FAILED with a reason.
 export async function join({ userId, credentials }) {
   const settings = await simulationRepository.find(userId);
-  const loginProblem = LOGIN_PROBLEMS[settings.loginState] ?? (await verifyCredentials(credentials));
+  const loginProblem = await sessionProblem(settings, credentials);
   if (loginProblem) return { state: "FAILED", reason: loginProblem };
   if (settings.linkState === "EXPIRED") return { state: "FAILED", reason: "INVALID_LINK" };
   // Room and muted media must be confirmed before asking to enter.
@@ -45,7 +52,9 @@ export async function reconnect({ call }) {
 }
 
 // Nothing to close: a simulated session exists only in the database.
+export const holdsSessions = false;
 export async function leave() {}
+export async function shutdown() {}
 
 export async function hasCaptions(userId, db) {
   const settings = await simulationRepository.find(userId, db);

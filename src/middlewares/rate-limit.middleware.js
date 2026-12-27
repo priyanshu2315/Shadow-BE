@@ -1,4 +1,5 @@
 import { rateLimit } from "express-rate-limit";
+import { env } from "../config/env.js";
 import { limits } from "../config/limits.js";
 import { AppError } from "../utils/app-error.js";
 
@@ -19,3 +20,10 @@ export const limitAuthAttempts = createLimiter({ limit: limits.authAttemptsPerWi
 
 // Stops one visitor from flooding somebody's mailbox.
 export const limitEmailRequests = createLimiter({ limit: limits.emailRequestsPerWindow });
+
+// Real sign-ins, counted per user: too many could lock the Bridge account.
+export const limitCredentialChecks = createLimiter({
+  limit: limits.credentialChecksPerWindow,
+  keyGenerator: (req) => req.user.id,
+  skip: () => env.BRIDGE_MODE === "simulation",
+});

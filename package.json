@@ -2,7 +2,7 @@
   "name": "shadow",
   "version": "0.1.0",
   "private": true,
-  "description": "Shadow backend: schedules, simulated Bridge calls and per-call summaries",
+  "description": "Shadow backend: schedules, Bridge calls and per-call summaries",
   "type": "module",
   "engines": {
     "node": ">=22.12"
@@ -13,10 +13,12 @@
     "worker": "node worker.js",
     "worker:dev": "nodemon worker.js",
     "bridge:check": "node scripts/check-bridge.js",
+    "bridge:preview": "node scripts/check-live.js --preview",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "node scripts/seed-demo.js",
+    "bridge:check-live": "node scripts/check-live.js",
     "lint": "eslint .",
     "test": "node scripts/run-tests.js"
   },

@@ -1,0 +1,259 @@
+import { setTimeout as delay } from "node:timers/promises";
+import { openBrowser } from "../config/browser.js";
+import { env } from "../config/env.js";
+import { limits } from "../config/limits.js";
+import { logger } from "../config/logger.js";
+import * as callRepository from "../repositories/call.repository.js";
+import { within } from "../utils/within.js";
+import * as bridgePage from "./bridge-page.service.js";
+
+// Joins real Bridge meetings with one browser per call. Each session belongs to the worker
+// that opened it. PostgreSQL decides whether a call may go on: every two seconds the worker
+// saves "still connected" and leaves the rooms of calls that have ended there.
+//
+// Error messages of the browser can contain meeting links, so only their names are logged.
+
+export const holdsSessions = true;
+
+const sessions = new Map();
+let isWatching = false;
+let isStopping = false;
+
+// ---------- Checking the sign-in ----------
+
+let runningChecks = 0;
+
+// Returns { identifier } when Bridge accepts the credentials, otherwise { problem }.
+export async function verifyCredentials(credentials) {
+  if (!env.BRIDGE_UI_FILE) return { problem: "BRIDGE_NOT_READY" };
+  if (!bridgePage.isAgentToken(credentials.agentToken)) return { problem: "INVALID_CREDENTIALS" };
+  if (runningChecks >= env.BRIDGE_MAX_CALLS) return { problem: "BRIDGE_UNAVAILABLE" };
+  runningChecks += 1;
+  let browser;
+  try {
+    const opened = await openBrowser(env.BRIDGE_ORIGIN, { agentToken: credentials.agentToken });
+    browser = opened.browser;
+    return await within(limits.signInCheckMs, bridgePage.verifyAgent(opened.page, credentials.agentToken));
+  } catch (error) {
+    logger.warn("Bridge sign-in could not be checked", { errorName: error.name });
+    return { problem: "BRIDGE_UNAVAILABLE" };
+  } finally {
+    runningChecks -= 1;
+    await browser?.close().catch(() => {});
+  }
+}
+
+// Returns null when the saved sign-in still works, otherwise a reason.
+export const checkSession = async ({ credentials }) => (await verifyCredentials(credentials)).problem ?? null;
+
+// ---------- Entering and leaving ----------
+
+async function closeBrowser(session) {
+  session.isClosed = true;
+  clearTimeout(session.deadline);
+  const { browser, page } = session;
+  session.browser = null;
+  if (!browser) return;
+  await within(4000, bridgePage.leaveRoom(page)).catch(() => {});
+  await within(5000, browser.close()).catch(() => {});
+}
+
+async function endSession(callId) {
+  const session = sessions.get(callId);
+  if (!session) return;
+  sessions.delete(callId);
+  await closeBrowser(session);
+}
+
+async function enter(session, credentials) {
+  if (!bridgePage.isAgentToken(credentials.agentToken)) return { state: "FAILED", reason: "LOGIN_EXPIRED" };
+  const opened = await openBrowser(env.BRIDGE_ORIGIN, { agentToken: credentials.agentToken });
+  Object.assign(session, opened);
+  // The call may have ended while the browser was starting.
+  if (session.isClosed) {
+    await opened.browser.close();
+    return { state: "RETRY" };
+  }
+  session.step = "verify agent";
+  const { identifier, problem } = await bridgePage.verifyAgent(opened.page, credentials.agentToken);
+  if (problem) return { state: "FAILED", reason: problem };
+  session.identifier = identifier;
+  session.step = "open room";
+  const roomProblem = await bridgePage.openRoom(opened.page, session.meetingUrl, identifier);
+  if (roomProblem) return { state: "FAILED", reason: roomProblem };
+  const current = await callRepository.findById(session.callId);
+  if (session.isClosed || !["JOINING", "RECONNECTING"].includes(current?.status) ||
+      current.nextRetryAt || current.startAt > new Date() || current.endAt <= new Date()) {
+    return { state: "FAILED", reason: "START_MISSED" };
+  }
+  session.step = "join";
+  return bridgePage.enterRoom(opened.page, session.meetingUrl, identifier, current.endAt);
+}
+
+// Possible answers: ADMITTED, WAITING, RETRY (temporary problem) or FAILED with a reason.
+// `onEvent` hears what happens afterwards and returns false when it does not fit yet.
+export async function join({ call, credentials, meetingUrl, onEvent }) {
+  if (!env.EXECUTION_ENABLED) return { state: "FAILED", reason: "EXECUTION_DISABLED" };
+  await endSession(call.id);
+  if (isStopping) return { state: "RETRY" };
+  if (sessions.size >= env.BRIDGE_MAX_CALLS) return { state: "RETRY", reason: "WORKER_BUSY" };
+
+  const session = { callId: call.id, meetingUrl, onEvent, state: "JOINING", step: "open browser", savedAt: new Date() };
+  sessions.set(call.id, session);
+  // The browser must also leave if Redis stops delivering scheduled end jobs.
+  session.deadline = setTimeout(() => endSession(call.id), Math.max(0, call.endAt - Date.now()));
+  watch();
+
+  const timer = setTimeout(() => closeBrowser(session), limits.joinTimeoutMs);
+  let result;
+  try {
+    result = await enter(session, credentials);
+  } catch (error) {
+    logger.warn("Joining Bridge did not work", { callId: call.id, step: session.step, errorName: error.name });
+    result = { state: "RETRY", reason: "BRIDGE_UNAVAILABLE" };
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const isInside = ["ADMITTED", "WAITING"].includes(result.state) && !session.isClosed;
+  if (isInside) session.state = result.state;
+  else if (sessions.get(call.id) === session) await endSession(call.id);
+  else await closeBrowser(session);
+  if (!isInside && ["ADMITTED", "WAITING"].includes(result.state)) result = { state: "RETRY" };
+  return { ...result, at: new Date() };
+}
+
+// The old browser is closed by then, so there is never a second participant.
+export const reconnect = join;
+
+// Works in the background, because the caller holds a database lock. In another process
+// (the API) there is no session; its worker notices the ended call within two seconds.
+export async function leave({ call }) {
+  endSession(call.id);
+}
+
+// Before the worker exits: leaves every room and lets the next worker return to it.
+export async function shutdown() {
+  isStopping = true;
+  await Promise.all(
+    [...sessions.values()].map(async (session) => {
+      if (session.state === "JOINING") return closeBrowser(session);
+      if (!session.pending) await finish(session, { event: "LOST" });
+      await deliver(session).catch(() => {});
+    }),
+  );
+}
+
+// ---------- During the call ----------
+
+// Closes the browser first. The event is repeated until it is saved, or the call has ended.
+async function finish(session, event) {
+  session.pending = { at: new Date(), ...event };
+  await closeBrowser(session);
+}
+
+async function deliver(session) {
+  const isSaved = await session.onEvent(session.pending);
+  if (isSaved && sessions.get(session.callId) === session) sessions.delete(session.callId);
+}
+
+// What the state shown by Bridge means for a call that is waiting or admitted.
+function judge({ state, page, meetingUrl, identifier }, status) {
+  const isAdmitted = state === "ADMITTED";
+  if (["denied", "removed"].includes(status?.room)) return { event: isAdmitted ? "REMOVE" : "DENY" };
+  if (status?.room === "ended") return isAdmitted ? { event: "HOST_END" } : { event: "STOP", reason: "NEVER_ADMITTED" };
+  if (status?.account === "signed-out") return { event: "STOP", reason: "LOGIN_EXPIRED" };
+  if (["joined", "waiting"].includes(status?.room)) {
+    const problem = bridgePage.findRoomProblem(page, status, meetingUrl, identifier);
+    if (problem) return { event: "STOP", reason: problem };
+    if (status.room === "joined") return isAdmitted ? null : { event: "ADMIT" };
+    return isAdmitted ? "UNCLEAR" : null;
+  }
+  return "UNCLEAR";
+}
+
+async function checkRoomOnce(session) {
+  if (session.isChecking) return;
+  session.isChecking = true;
+  try {
+    await checkRoom(session);
+  } finally {
+    session.isChecking = false;
+  }
+}
+
+async function checkRoom(session) {
+  if (session.pending) return deliver(session);
+  if (session.state === "JOINING") return;
+  const status = await bridgePage.readStatus(session.page).catch(() => null);
+  if (session.isClosed) return;
+
+  const result = judge(session, status);
+  if (result === "UNCLEAR") {
+    session.unclearSince ??= new Date();
+    if (Date.now() - session.unclearSince < limits.unclearStateMs) return;
+    await finish(session, { event: "LOST", at: session.unclearSince });
+    return deliver(session);
+  }
+  session.unclearSince = null;
+  if (result?.event === "ADMIT") {
+    if (await session.onEvent({ ...result, at: new Date() })) session.state = "ADMITTED";
+  } else if (result) {
+    logger.info("Leaving a Bridge room", { callId: session.callId, event: result.event, reason: result.reason });
+    await finish(session, result);
+    await deliver(session);
+  }
+}
+
+async function saveSignsOfLife() {
+  const now = new Date();
+  // After a long standstill of this computer another worker may own the call by now.
+  for (const session of sessions.values()) {
+    if (!session.pending && now - session.savedAt > limits.sessionLostMs) endSession(session.callId);
+  }
+  const current = [...sessions.values()];
+  try {
+    const running = new Set(await within(10_000, callRepository.touchSessions(current.map(({ callId }) => callId), now)));
+    for (const session of current) {
+      if (running.has(session.callId)) session.savedAt = now;
+      else if (sessions.get(session.callId) === session) endSession(session.callId);
+    }
+  } catch (error) {
+    logger.warn("Live sessions could not be saved", { errorName: error.name, errorCode: error.code });
+    for (const session of current) {
+      if (session.pending || Date.now() - session.savedAt < limits.sessionUnsavedMs) continue;
+      if (session.state === "JOINING") await closeBrowser(session);
+      else await finish(session, { event: "LOST", at: session.savedAt });
+    }
+  }
+}
+
+async function watch() {
+  if (isWatching) return;
+  isWatching = true;
+  while (sessions.size > 0) {
+    await delay(limits.sessionCheckMs);
+    await saveSignsOfLife();
+    await Promise.all(
+      [...sessions.values()].map((session) =>
+        // One slow room must not stop the signs of life of the others.
+        within(15_000, checkRoomOnce(session)).catch((error) =>
+          logger.warn("A live session could not be checked", { callId: session.callId, errorName: error.name }),
+        ),
+      ),
+    );
+  }
+  isWatching = false;
+}
+
+// ---------- What is offered ----------
+
+export const hasCaptions = async () => false;
+
+export const capabilities = Object.freeze({
+  microphone: { available: false, reason: "A cloud assistant cannot use your computer's microphone." },
+  camera: { available: false, reason: "A cloud assistant cannot use your computer's camera." },
+  summary: { available: false, reason: "No approved source for meeting text is connected yet." },
+  nameMentions: { available: false, reason: "No approved live caption source is connected." },
+  mobileAlerts: { available: false, reason: "No approved mobile notification channel is connected." },
+});

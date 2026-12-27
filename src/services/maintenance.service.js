@@ -2,7 +2,8 @@ import { limits } from "../config/limits.js";
 import * as authTokenRepository from "../repositories/auth-token.repository.js";
 import * as callRepository from "../repositories/call.repository.js";
 import * as sessionRepository from "../repositories/session.repository.js";
-import { resumeJoin } from "./call-execution.service.js";
+import { bridge } from "./bridge.service.js";
+import { handleBridgeEvent, resumeJoin } from "./call-execution.service.js";
 import * as clockService from "./clock.service.js";
 import * as planning from "./schedule-planning.service.js";
 import * as queueService from "./queue.service.js";
@@ -46,8 +47,16 @@ export async function runMaintenance() {
 
 // Continues joins that stopped in the middle.
 export async function resumeStaleJoins() {
-  const stale = await callRepository.listStaleJoins(new Date(Date.now() - limits.staleJoinMs));
+  const stale = await callRepository.claimStaleJoins(new Date(Date.now() - limits.staleJoinMs));
   for (const { id, userId } of stale) await resumeJoin(id, await clockService.now(userId));
+}
+
+// Finds live calls whose worker disappeared. They count as disconnected since the last sign of life.
+export async function recoverLostSessions() {
+  if (!bridge.holdsSessions) return;
+  for (const call of await callRepository.listLostSessions(new Date(Date.now() - limits.sessionLostMs))) {
+    await handleBridgeEvent(call, { event: "LOST" }, call.sessionSeenAt);
+  }
 }
 
 export async function resumeSimulationJobs() {

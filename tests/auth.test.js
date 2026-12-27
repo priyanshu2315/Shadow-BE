@@ -97,3 +97,8 @@ test("errors always have the same shape", async () => {
 });
 
 test("health", async () => assert.deepEqual(await request("GET", "/health"), { status: "ok" }));
+
+test("readiness returns 503 while the queue is offline", async () => {
+  const result = await request("GET", "/health/ready", { status: 503 });
+  assert.equal(result.code, "SERVICE_DEGRADED");
+});

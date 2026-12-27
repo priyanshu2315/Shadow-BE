@@ -1,0 +1,13 @@
+**
+!package.json
+!package-lock.json
+!prisma.config.js
+!prisma/
+!prisma/**
+!src/
+!src/**
+!server.js
+!worker.js
+!scripts/
+!scripts/check-live.js
+!scripts/worker-health.js

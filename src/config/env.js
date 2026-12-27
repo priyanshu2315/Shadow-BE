@@ -51,11 +51,18 @@ const schema = z
     SECRET_STORE: z.enum(["database", "gcp"]).default("database"),
     GCP_PROJECT_ID: z.string().optional(),
 
-    // Live mode is not built: no verified Bridge integration details were supplied.
-    BRIDGE_MODE: z.literal("simulation", "only 'simulation' is supported in this release").default("simulation"),
+    BRIDGE_MODE: z.enum(["simulation", "live"]).default("simulation"),
+    BRIDGE_REQUIRE_AGENT_CLAIM: flag.default(true),
     BRIDGE_ORIGIN: httpsOrigin.default("https://bridge.example.test"),
     BRIDGE_MEETING_LINKS: list.pipe(z.array(linkPattern).min(1)).prefault("https://meet.example.test/m/{code}"),
+    // Live calls one worker holds at the same time. Each one is a running browser.
+    BRIDGE_MAX_CALLS: z.coerce.number().int().min(1).max(50).default(3),
     EXECUTION_ENABLED: flag.default(true),
+
+    BRIDGE_UI_FILE: z.string().optional(),
+    // Only for the operator's browser checks.
+    BRIDGE_TEST_AGENT_TOKEN: z.string().optional(),
+    BRIDGE_TEST_LINK: z.string().optional(),
   })
   .superRefine((value, context) => {
     const need = (name, why) => {
@@ -63,6 +70,20 @@ const schema = z
     };
     if (value.EMAIL_DRIVER === "smtp") need("SMTP_HOST", "when EMAIL_DRIVER=smtp");
     if (value.SECRET_STORE === "gcp") need("GCP_PROJECT_ID", "when SECRET_STORE=gcp");
+    if (value.BRIDGE_MODE === "live") {
+      if (value.EXECUTION_ENABLED) need("BRIDGE_UI_FILE", "for the verified Bridge browser controls");
+      if (value.BRIDGE_MEETING_LINKS.some((pattern) => pattern.origin !== value.BRIDGE_ORIGIN)) {
+        context.addIssue({ code: "custom", path: ["BRIDGE_MEETING_LINKS"], message: "must use the configured Bridge origin in live mode" });
+      }
+      const isExample = (origin) => new URL(origin).hostname.endsWith(".test");
+      const examples = {
+        BRIDGE_ORIGIN: isExample(value.BRIDGE_ORIGIN),
+        BRIDGE_MEETING_LINKS: value.BRIDGE_MEETING_LINKS.some(({ origin }) => isExample(origin)),
+      };
+      for (const [name, isWrong] of Object.entries(examples)) {
+        if (isWrong) context.addIssue({ code: "custom", path: [name], message: "must be the real Bridge address when BRIDGE_MODE=live" });
+      }
+    }
     if (value.NODE_ENV === "production" && value.EMAIL_DRIVER === "log") {
       context.addIssue({ code: "custom", path: ["EMAIL_DRIVER"], message: "must be smtp in production, because log prints private links" });
     }

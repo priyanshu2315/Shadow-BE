@@ -246,9 +246,31 @@ export const listDueSteps = ({ now, windowMs, linkReminderLeadMs, precheckLeadMs
         + (COALESCE(st."clockOffsetMs", 0) + ${windowMs}) * interval '1 millisecond'
     ORDER BY "delayMs", steps."priority" LIMIT ${limit}`;
 
-// A worker that stopped between "Joining" and the answer leaves the call in JOINING.
-export const listStaleJoins = (before) =>
-  prisma.call.findMany({ where: { status: "JOINING", updatedAt: { lt: before } }, select: { id: true, userId: true } });
+// A worker that stopped before Bridge answered leaves the call in JOINING, or in
+// RECONNECTING without a next attempt. Saving the time makes sure only one worker takes over.
+export const claimStaleJoins = (before) =>
+  prisma.call.updateManyAndReturn({
+    where: { updatedAt: { lt: before }, OR: [{ status: "JOINING" }, { status: "RECONNECTING", nextRetryAt: null }] },
+    data: { updatedAt: new Date() },
+    select: { id: true, userId: true },
+  });
+
+// ---------- Live sessions held by a worker ----------
+
+// Says "still connected" for these calls and returns the ids that are still running.
+export async function touchSessions(ids, now) {
+  const calls = await prisma.call.updateManyAndReturn({
+    where: { id: { in: ids }, status: { in: ACTIVE } },
+    data: { sessionSeenAt: now },
+    select: { id: true },
+  });
+  return calls.map(({ id }) => id);
+}
+
+export const listLostSessions = (before) =>
+  prisma.call.findMany({
+    where: { status: { in: ["WAITING_FOR_HOST", "IN_PROGRESS"] }, sessionSeenAt: { lt: before } },
+  });
 
 // ---------- Summary processing ----------
 

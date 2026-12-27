@@ -5,6 +5,8 @@ import { limits } from "./src/config/limits.js";
 import { logger } from "./src/config/logger.js";
 import { QUEUE_NAME, waitForQueue } from "./src/config/queue.js";
 import { createBlockingConnection } from "./src/config/redis.js";
+import { bridge } from "./src/services/bridge.service.js";
+import { checkDatabaseMode } from "./src/services/deployment.service.js";
 import { resumeSimulationJobs } from "./src/services/maintenance.service.js";
 import { sendAuthEmail } from "./src/workers/auth-email.worker.js";
 import { runCallStep } from "./src/workers/call.worker.js";
@@ -13,14 +15,14 @@ import { runSimulationJob } from "./src/workers/simulation.worker.js";
 import { generateSummary } from "./src/workers/summary.worker.js";
 
 await checkDatabase();
+await checkDatabaseMode();
 
 const handlers = {
   tick: runTick,
   maintenance: runMaintenance,
   "call-step": runCallStep,
-  summary: generateSummary,
   "auth-email": sendAuthEmail,
-  simulation: runSimulationJob,
+  ...(env.BRIDGE_MODE === "simulation" && { summary: generateSummary, simulation: runSimulationJob }),
 };
 
 const worker = new Worker(QUEUE_NAME, (job) => handlers[job.name](job), {
@@ -49,16 +51,17 @@ await queue.upsertJobScheduler(
   { every: limits.maintenanceEveryMs },
   { name: "maintenance" },
 );
-await resumeSimulationJobs();
+if (env.BRIDGE_MODE === "simulation") await resumeSimulationJobs();
 logger.info("Worker is running", {
   bridgeMode: env.BRIDGE_MODE,
   executionEnabled: env.EXECUTION_ENABLED,
 });
 
-// Finishes running jobs before exiting. Open calls are continued by the next worker.
+// Leaves live rooms and finishes running jobs before exiting. The next worker continues open calls.
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, async () => {
     setTimeout(() => process.exit(1), 25_000).unref();
+    await bridge.shutdown();
     await worker.close();
     process.exit(0);
   });

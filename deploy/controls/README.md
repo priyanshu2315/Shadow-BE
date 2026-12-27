@@ -1,0 +1,1 @@
+Put the reviewed Bridge CSS selector file here as `bridge.json`. See [Bridge setup](../../docs/BRIDGE_CHANGES.md). This directory is mounted read-only in the API and worker. Never put secrets or captured HTML in it.

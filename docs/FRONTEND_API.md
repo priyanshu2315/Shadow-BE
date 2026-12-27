@@ -51,7 +51,7 @@ Contents: [Basics](#1-basics) · [Flows](#2-flows) · [Auth](#3-auth) · [User](
 
 Show a call with its own `localDate`, `startTime`, `endTime` and `timezone`, not with the browser's timezone.
 
-**The current time.** In simulation every user has a demo clock. Take "now" from `GET /simulation` or `GET /dashboard`, not from `new Date()`.
+**The current time.** In simulation every user has a demo clock. Take "now" from `GET /simulation` or `GET /dashboard`, not from `new Date()`. In live mode `GET /simulation` does not exist and the real time applies: use `GET /dashboard` or `new Date()`.
 
 ---
 
@@ -70,9 +70,9 @@ Show a call with its own `localDate`, `startTime`, `endTime` and `timezone`, not
 
 ### Connect Bridge
 1. `GET /bridge/connection`. With status `NOT_CONNECTED`, show the connect step.
-2. `POST /bridge/connection/test` checks the credentials and saves nothing.
+2. `POST /bridge/connection/test` checks the agent token and saves nothing.
 3. `PUT /bridge/connection` checks again and saves. The same call reconnects and replaces.
-4. On an error keep the identifier and clear the password. The API never returns the password.
+4. Keep the agent token out of storage and error reports. Clear it on success, cancellation or unmount.
 5. Before replacing or disconnecting, show `GET /bridge/connection/impact`, then call `PUT` or `DELETE`.
 6. After a disconnect all schedules are paused. Connecting again does **not** resume them: use `POST /schedules/:id/resume`.
 
@@ -201,16 +201,19 @@ There is no refresh token. When the session expires, requests return 401.
       "nameMentions": { "available": false, "reason": "No approved live caption source is connected." },
       "mobileAlerts": { "available": false, "reason": "No approved mobile notification channel is connected." }
     },
+    "testAgentToken": "bridge-agent-demo",
     "testPasswords": { "valid": "bridge-demo", "verificationRequired": "bridge-mfa", "unavailable": "bridge-down" }
   }
 }
 ```
 
 - `isSimulation: true` → always show the Simulation label.
-- `available: false` → disable the control and show `reason`.
+- `isSimulation: false` (`mode: "LIVE"`) enables real meetings. Hide demo tools. Explain that Shadow joins as a visible agent using the supplied Bridge agent token.
+- `available: false` → disable the control and show `reason`. In live mode this is also true for `summary`.
 - `meetingLinkExamples`: the accepted link shapes. Use the first one as the placeholder; do not hardcode a link format.
 - Real Bridge links are accepted in simulation too, but **no meeting is joined**. Show every call result as simulated while `isSimulation` is `true`.
-- `testPasswords`: in simulation any identifier works with these passwords. Every other password is refused. `null` outside simulation.
+- `testAgentToken` is a public simulation fixture. Only use this value in the demo. Never ask for a real JWT in simulation.
+- `testPasswords` keeps the previous demo form working with any identifier.
 
 ### GET /bridge/connection
 
@@ -218,7 +221,7 @@ There is no refresh token. When the session expires, requests return 401.
 {
   "data": {
     "status": "CONNECTED",
-    "maskedIdentifier": "EM***01",
+    "maskedIdentifier": "AG***01",
     "lastVerifiedAt": "2027-01-01T02:30:00.289Z",
     "reason": null,
     "reasonLabel": null
@@ -230,6 +233,18 @@ There is no refresh token. When the session expires, requests return 401.
 
 ### POST /bridge/connection/test and PUT /bridge/connection
 
+Use a single masked input for the Bridge agent token. Keep the Shadow session token in the Authorization header. Send the Bridge token only in the JSON body. Clear it after save or cancel and keep it out of logs, browser storage and URLs.
+
+```json
+{ "agentToken": "bridge-agent-demo" }
+```
+
+The provider supplies the agent identifier. When a saved connection needs attention, ask the user to reconnect with a replacement token. There is no automatic refresh or guest fallback.
+
+**Live mode accepts only `agentToken`.** The cloud browser places it in Bridge's temporary local storage under `authToken`. Never write it to the Shadow frontend's local storage. The live check requires Bridge to recognize the agent. An ordinary personal token is rejected.
+
+The original simulation form also accepts the following request. Mixing both forms returns 400.
+
 ```json
 { "identifier": "EMP1001", "password": "bridge-demo" }
 ```
@@ -237,7 +252,7 @@ There is no refresh token. When the session expires, requests return 401.
 - Test: **200** `{ "data": { "verified": true } }`
 - Save: **200** the connection object above
 
-Errors for both: 422 `BRIDGE_INVALID_CREDENTIALS`, 422 `BRIDGE_VERIFICATION_REQUIRED`, 503 `BRIDGE_UNAVAILABLE`. Save only: 409 `CALL_IN_PROGRESS` when replacing with another account during a call.
+Errors for both: 422 `BRIDGE_INVALID_CREDENTIALS`, 422 `BRIDGE_VERIFICATION_REQUIRED`, 503 `BRIDGE_UNAVAILABLE`, 503 `BRIDGE_NOT_READY`. In live mode a real sign-in runs: it can take up to 20 seconds (show a loading state, allow at least 30 seconds), and after 10 checks in 15 minutes the answer is 429 `TOO_MANY_ATTEMPTS`. Save only: 409 `CALL_IN_PROGRESS` when replacing with another account during a call.
 
 ### GET /bridge/connection/impact
 
@@ -249,7 +264,7 @@ Errors for both: 422 `BRIDGE_INVALID_CREDENTIALS`, 422 `BRIDGE_VERIFICATION_REQU
 
 ### DELETE /bridge/connection
 
-Ends the running call, deletes the saved password and pauses all schedules.
+Ends the running call, deletes the stored Bridge secret and pauses all schedules.
 
 ```json
 {
@@ -749,6 +764,8 @@ The call may have been deleted since. A 404 is then normal.
 
 Demo tools for the signed-in user only. Nothing here contacts Bridge or an AI service.
 
+In live mode every endpoint of this section returns 404 `SIMULATION_OFF`.
+
 ### GET /simulation
 
 ```json
@@ -866,6 +883,8 @@ Events only say that something changed; the API has the details. Events are not 
 
 **Summary status:** `OFF`, `PENDING`, `GENERATING`, `READY`, `UNAVAILABLE`, `FAILED`
 
+**New failure reasons in live mode** (always show `reasonLabel`): `ASSISTANT_NOT_SHOWN`, `ROOM_UNCONFIRMED`, `BRIDGE_NOT_READY`, `BRIDGE_UNAVAILABLE`, `WORKER_BUSY`
+
 A recurring schedule stays `SCHEDULED` when single calls fail. Show problems from `warnings`.
 
 ---
@@ -890,6 +909,7 @@ A recurring schedule stays `SCHEDULED` when single calls fail. Show problems fro
 | `CALL_NOT_EDITABLE`, `CALL_NOT_ACTIVE`, `CALL_NOT_PAST` | 409 | The call has moved on. Reload it |
 | `SUMMARY_NOT_FAILED` | 409 | Reload the summary |
 | `SIMULATION_BUSY`, `INVALID_CALL_STATE` | 409 | Simulation tools |
+| `SIMULATION_OFF` | 404 | Live mode has no simulation tools |
 | `INVALID_MEETING_LINK` | 422 | `meetingUrl` |
 | `END_BEFORE_START` | 422 | `endTime` |
 | `START_IN_PAST` | 422 | `startDate`, `startTime` |
@@ -906,3 +926,4 @@ A recurring schedule stays `SCHEDULED` when single calls fail. Show problems fro
 | `TOO_MANY_ATTEMPTS` | 429 | Wait 15 minutes |
 | `INTERNAL_ERROR` | 500 | Unexpected problem |
 | `BRIDGE_UNAVAILABLE`, `SERVICE_DEGRADED` | 503 | Try again later |
+| `BRIDGE_NOT_READY` | 503 | The browser could not confirm the agent identity. Check the Bridge page and configured controls. |

@@ -25,17 +25,18 @@ const flagConnection = (connection, reason, db) =>
 // ---------- Results reported by Bridge ----------
 
 async function applyBridgeResult(call, result, now, changes, db) {
+  const seen = bridge.holdsSessions && { sessionSeenAt: now };
   if (result.state === "ADMITTED") {
     await callRepository.openConnection(call.id, now, db);
     const updated = await callRepository.update(
       call.id,
-      { status: "IN_PROGRESS", joinedAt: call.joinedAt ?? now, retryCount: 0, nextRetryAt: null },
+      { status: "IN_PROGRESS", joinedAt: call.joinedAt ?? now, retryCount: 0, nextRetryAt: null, ...seen },
       db,
     );
     return changes.call(updated);
   }
   if (result.state === "WAITING") {
-    const updated = await callRepository.update(call.id, { status: "WAITING_FOR_HOST", nextRetryAt: null }, db);
+    const updated = await callRepository.update(call.id, { status: "WAITING_FOR_HOST", nextRetryAt: null, ...seen }, db);
     return changes.call(updated);
   }
   if (result.state === "RETRY" && call.retryCount < limits.maxAutomaticRetries) {
@@ -43,7 +44,7 @@ async function applyBridgeResult(call, result, now, changes, db) {
     const updated = await callRepository.update(call.id, { status: "RECONNECTING", nextRetryAt }, db);
     return changes.call(updated);
   }
-  const reason = result.state === "RETRY" ? "CONNECTION_LOST" : result.reason;
+  const reason = result.reason ?? "CONNECTION_LOST";
   if (outcome.isBridgeProblem(reason)) {
     const connection = await bridgeConnectionRepository.findCurrent(call.userId, db);
     if (connection) await flagConnection(connection, reason, db);
@@ -51,11 +52,11 @@ async function applyBridgeResult(call, result, now, changes, db) {
   await outcome.closeAttempt(call, { status: "FAILED", reason, now }, changes, db);
 }
 
-const saveBridgeResult = (userId, callId, expected, result, now) =>
+const saveBridgeResult = (userId, callId, result, now) =>
   runChange(userId, now, async (db, changes) => {
     const call = await callRepository.findWithSchedule(callId, db);
     // The user may have left, or the call may have ended, while Bridge was answering.
-    if (call && expected.includes(call.status)) await applyBridgeResult(call, result, now, changes, db);
+    if (call && ["JOINING", "RECONNECTING"].includes(call.status)) await applyBridgeResult(call, result, now, changes, db);
   });
 
 // ---------- Timed steps ----------
@@ -98,18 +99,30 @@ async function start({ id, userId }, now) {
   if (claimed) await requestJoin(claimed.call, claimed.connection, now);
 }
 
+// The first time this asks to enter; after an admission it returns to the same room.
 async function requestJoin(call, connection, now) {
+  if (!env.EXECUTION_ENABLED) {
+    return saveBridgeResult(call.userId, call.id, { state: "FAILED", reason: "EXECUTION_DISABLED" }, now);
+  }
   const credentials = connection && (await readCredentials(connection));
+  const enter = call.joinedAt ? bridge.reconnect : bridge.join;
   const result = credentials
-    ? await bridge.join({
+    ? await enter({
         userId: call.userId,
         call,
         credentials,
         meetingUrl: meetingLinkService.reveal(call.linkCiphertext),
-        media: { microphone: call.microphone, camera: call.camera },
+        // A live session reports what happens later in the call.
+        onEvent: (event) => handleBridgeEvent(call, event, event.at),
       })
     : { state: "FAILED", reason: "BRIDGE_NOT_CONNECTED" };
-  await saveBridgeResult(call.userId, call.id, ["JOINING", "RECONNECTING"], result, now);
+  try {
+    await saveBridgeResult(call.userId, call.id, result, result.at ?? now);
+  } catch (error) {
+    // Nobody may stay in a room that the database knows nothing about.
+    await bridge.leave({ call });
+    throw error;
+  }
 }
 
 async function retry({ id, userId }, now) {
@@ -124,12 +137,7 @@ async function retry({ id, userId }, now) {
     changes.call(updated);
     return { call: updated, connection: await bridgeConnectionRepository.findCurrent(userId, db) };
   });
-  if (!claimed) return;
-
-  // Before the first admission a retry is a new join; afterwards it returns to the same room.
-  if (!claimed.call.joinedAt) return requestJoin(claimed.call, claimed.connection, now);
-  const result = await bridge.reconnect({ userId, call: claimed.call });
-  await saveBridgeResult(userId, id, ["RECONNECTING"], result, now);
+  if (claimed) await requestJoin(claimed.call, claimed.connection, now);
 }
 
 // The end of the slot is the latest moment that counts, even if the worker runs late.
@@ -139,6 +147,10 @@ async function endActive(call, changes, db) {
     ? { status: "COMPLETED", reason: "SCHEDULED_END" }
     : { status: "FAILED", reason: call.status === "RECONNECTING" ? "CONNECTION_LOST" : "NEVER_ADMITTED" };
   await bridge.leave({ call });
+  // If the worker disappeared, only the time until its last sign of life was connected.
+  if (bridge.holdsSessions && call.sessionSeenAt && call.endAt - call.sessionSeenAt > limits.sessionLostMs) {
+    await callRepository.closeConnections(call.id, call.sessionSeenAt, db);
+  }
   await outcome.closeAttempt(call, { ...result, now: call.endAt }, changes, db);
 }
 
@@ -161,7 +173,7 @@ async function precheck(call, now) {
   const connection = await bridgeConnectionRepository.findCurrent(call.userId);
   let problem = !connection ? "BRIDGE_NOT_CONNECTED" : connection.status === "CONNECTED" ? null : connection.statusReason;
   let foundNow = false;
-  if (!problem) {
+  if (!problem && env.EXECUTION_ENABLED) {
     const credentials = await readCredentials(connection);
     problem = credentials ? await bridge.checkSession({ userId: call.userId, credentials }) : "BRIDGE_NOT_CONNECTED";
     foundNow = outcome.isBridgeProblem(problem);
@@ -170,7 +182,12 @@ async function precheck(call, now) {
     const current = await callRepository.findById(call.id, db);
     if (current?.status !== "SCHEDULED" || current.precheckedAt) return;
     await callRepository.update(call.id, { precheckedAt: now }, db);
-    if (foundNow) await flagConnection(connection, problem, db);
+    if (foundNow) {
+      // The owner may have replaced the token while a browser check was running.
+      const latest = await bridgeConnectionRepository.findCurrent(call.userId, db);
+      if (!latest || latest.secretRef !== connection.secretRef) return;
+      await flagConnection(connection, problem, db);
+    }
     if (now < current.startAt && outcome.isBridgeProblem(problem)) {
       await outcome.notifyBridgeProblem(current, problem, changes);
     }
@@ -193,7 +210,8 @@ export async function runStep({ callId, type }, now) {
 // Asks Bridge again for a call whose worker stopped in the middle of joining.
 export async function resumeJoin(callId, now) {
   const call = await callRepository.findById(callId);
-  if (call?.status !== "JOINING") return;
+  const isOpen = call?.status === "JOINING" || (call?.status === "RECONNECTING" && !call.nextRetryAt);
+  if (!isOpen) return;
   if (now >= call.endAt) return end(call, now);
   await requestJoin(call, await bridgeConnectionRepository.findCurrent(call.userId), now);
 }
@@ -206,10 +224,13 @@ const EVENTS = {
   HOST_END: { from: ["IN_PROGRESS"], close: { status: "COMPLETED", reason: "HOST_ENDED" } },
   REMOVE: { from: ["IN_PROGRESS"], close: { status: "FAILED", reason: "REMOVED_BY_HOST" } },
   NETWORK_DROP: { from: ["IN_PROGRESS"] },
+  // Reported only by a live session:
+  LOST: { from: ["WAITING_FOR_HOST", "IN_PROGRESS"] },
+  STOP: { from: ["WAITING_FOR_HOST", "IN_PROGRESS"], close: { status: "FAILED" } },
 };
 
 // Returns false when the event does not fit the current state of the call.
-export function handleBridgeEvent(call, { event, recoverOnAttempt = null }, now) {
+export function handleBridgeEvent(call, { event, reason, recoverOnAttempt = null }, now) {
   const { from, result, close } = EVENTS[event];
   return runChange(call.userId, now, async (db, changes) => {
     const current = await callRepository.findWithSchedule(call.id, db);
@@ -217,11 +238,17 @@ export function handleBridgeEvent(call, { event, recoverOnAttempt = null }, now)
     if (result) {
       await applyBridgeResult(current, result, now, changes, db);
     } else if (close) {
-      await outcome.closeAttempt(current, { ...close, now }, changes, db);
+      if (outcome.isBridgeProblem(reason)) {
+        const connection = await bridgeConnectionRepository.findCurrent(current.userId, db);
+        if (connection) await flagConnection(connection, reason, db);
+      }
+      await outcome.closeAttempt(current, { reason, ...close, now }, changes, db);
     } else {
+      // A drop while waiting keeps its count, so nobody asks for admission again and again.
+      const retryCount = current.status === "IN_PROGRESS" ? 0 : current.retryCount;
       await callRepository.closeConnections(current.id, now, db);
-      await callRepository.update(current.id, { simulatedRecovery: recoverOnAttempt, retryCount: 0 }, db);
-      await applyBridgeResult({ ...current, retryCount: 0 }, { state: "RETRY" }, now, changes, db);
+      await callRepository.update(current.id, { simulatedRecovery: recoverOnAttempt, retryCount }, db);
+      await applyBridgeResult({ ...current, retryCount }, { state: "RETRY" }, now, changes, db);
     }
     return true;
   });

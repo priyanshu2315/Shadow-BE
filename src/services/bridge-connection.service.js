@@ -6,7 +6,7 @@ import { AppError } from "../utils/app-error.js";
 import { fillLinkPattern } from "../utils/link-pattern.js";
 import { maskIdentifier } from "../utils/mask.js";
 import { hashToken } from "../utils/token.js";
-import { TEST_PASSWORDS } from "./bridge-simulation.service.js";
+import { TEST_AGENT_TOKEN, TEST_PASSWORDS } from "./bridge-simulation.service.js";
 import { bridge } from "./bridge.service.js";
 import * as outcome from "./call-outcome.service.js";
 import { reasonLabel, toCallView } from "./call-view.service.js";
@@ -17,9 +17,13 @@ import * as secretService from "./secret.service.js";
 export const getConfig = () => ({
   mode: env.BRIDGE_MODE.toUpperCase(),
   isSimulation: env.BRIDGE_MODE === "simulation",
+  executionEnabled: env.EXECUTION_ENABLED,
+  browserConfigured: env.BRIDGE_MODE === "live" && Boolean(env.BRIDGE_UI_FILE),
+  agentClaimRequired: env.BRIDGE_MODE === "live" && env.BRIDGE_REQUIRE_AGENT_CLAIM,
   bridgeOrigin: env.BRIDGE_ORIGIN,
   meetingLinkExamples: env.BRIDGE_MEETING_LINKS.map((pattern) => fillLinkPattern(pattern, "abcdabcd")),
   capabilities: bridge.capabilities,
+  testAgentToken: env.BRIDGE_MODE === "simulation" ? TEST_AGENT_TOKEN : null,
   testPasswords: env.BRIDGE_MODE === "simulation" ? TEST_PASSWORDS : null,
 });
 
@@ -39,19 +43,26 @@ export const getCurrent = async (user) => toConnectionView(await bridgeConnectio
 const PROBLEMS = {
   INVALID_CREDENTIALS: [422, "Bridge did not accept this employee ID or password. Check both and try again.", "BRIDGE_INVALID_CREDENTIALS"],
   VERIFICATION_REQUIRED: [422, "Bridge asks for an extra verification step. Complete it in Bridge, then test again.", "BRIDGE_VERIFICATION_REQUIRED"],
+  BRIDGE_NOT_READY: [503, "Shadow could not confirm the agent identity on the Bridge page.", "BRIDGE_NOT_READY"],
   BRIDGE_UNAVAILABLE: [503, "Bridge is not available right now. Try again later.", "BRIDGE_UNAVAILABLE"],
 };
 
 export async function test(credentials) {
-  const problem = await bridge.verifyCredentials(credentials);
+  const { identifier, problem } = await bridge.verifyCredentials(credentials);
+  if (problem === "INVALID_CREDENTIALS" && credentials.agentToken) {
+    throw new AppError(422, "Bridge did not accept the agent token. Check it and reconnect.", "BRIDGE_INVALID_CREDENTIALS");
+  }
   if (problem) throw new AppError(...PROBLEMS[problem]);
+  return identifier;
 }
 
 // Connects, reconnects or replaces. The credentials are always checked before anything is saved.
 export async function save(user, credentials) {
-  await test(credentials);
+  const identifier = await test(credentials);
   const now = await clockService.now(user.id);
-  const identifierHash = hashToken(`${user.id}:${credentials.identifier.toLowerCase()}`);
+  const identifierHash = hashToken(credentials.agentToken
+    ? `agent:${user.id}:${identifier}`
+    : `${user.id}:${identifier.toLowerCase()}`);
   const secretRef = await secretService.save(JSON.stringify(credentials));
 
   let oldSecretRef;
@@ -65,7 +76,7 @@ export async function save(user, credentials) {
       }
       oldSecretRef = current?.secretRef;
       const data = {
-        maskedIdentifier: maskIdentifier(credentials.identifier),
+        maskedIdentifier: maskIdentifier(identifier),
         identifierHash,
         secretRef,
         status: "CONNECTED",
@@ -104,13 +115,13 @@ export async function getImpact(user) {
   };
 }
 
-// Ends the running call, deletes the stored password and pauses every schedule.
+// Ends the running call, deletes the stored secret and pauses every schedule.
 export async function disconnect(user) {
   const current = await bridgeConnectionRepository.findCurrent(user.id);
   if (!current) throw new AppError(404, "Bridge is not connected.", "BRIDGE_NOT_CONNECTED");
   const now = await clockService.now(user.id);
 
-  // The password goes first. If the next step fails, disconnecting again finishes the job.
+  // The secret goes first. If the next step fails, disconnecting again finishes the job.
   if (current.secretRef) await secretService.remove(current.secretRef);
 
   const result = await runChange(user.id, now, async (db, changes) => {

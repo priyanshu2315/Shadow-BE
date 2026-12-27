@@ -22,6 +22,8 @@ export const findCredentialsByEmail = (email) =>
 export const findCredentialsById = (id) =>
   prisma.user.findUnique({ where: { id }, select: { id: true, passwordHash: true } });
 
+export const existsAny = async () => (await prisma.user.findFirst({ select: { id: true } })) !== null;
+
 // Returns null when the email is already used.
 export async function create(data) {
   try {

@@ -19,6 +19,20 @@ export const limits = Object.freeze({
   maxAutomaticRetries: 2,
   retryDelaysMs: [30 * SECOND, 60 * SECOND],
   staleJoinMs: 2 * MINUTE,
+
+  // Live Bridge sessions
+  signInCheckMs: 18 * SECOND,
+  joinTimeoutMs: 90 * SECOND,
+  sessionCheckMs: 2 * SECOND,
+  // How long Bridge may report no clear state before the connection counts as lost.
+  unclearStateMs: 10 * SECOND,
+  // A worker that cannot reach the database leaves its rooms ...
+  sessionUnsavedMs: 30 * SECOND,
+  // ... before another worker may take the call over.
+  sessionLostMs: 60 * SECOND,
+  credentialChecksPerWindow: 10,
+
+  // Summaries
   staleSummaryMs: 10 * MINUTE,
   minimumSummarySeconds: 60,
 

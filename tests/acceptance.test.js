@@ -30,6 +30,60 @@ test("A01 wrong Bridge credentials are explained, correct ones connect, the pass
   assert.ok(!JSON.stringify(secrets).includes("bridge-demo"));
 });
 
+test("agent connection verifies before saving, runs a call, and removes the secret on disconnect", async () => {
+  const user = await createUser({ connected: false });
+  const { testAgentToken: agentToken } = await user.api("GET", "/bridge/config");
+  assert.equal(agentToken, "bridge-agent-demo");
+  const credentials = { agentToken };
+  const path = "/bridge/connection";
+  const current = () => prisma.bridgeConnection.findFirst({ where: { userId: user.id } });
+  for (const body of [{ agentToken: " " }, { agentToken, identifier: "other" }, { agentToken, password: "bridge-demo" }]) {
+    await user.api("PUT", path, body, 400);
+  }
+  assert.deepEqual(await user.api("POST", path + "/test", credentials), { verified: true });
+  assert.equal(await current(), null);
+  const saved = await user.api("PUT", path, credentials);
+  assert.equal(saved.maskedIdentifier, "AG***01");
+  assert.equal(saved.status, "CONNECTED");
+  assert.deepEqual(await user.api("GET", path), saved);
+  const { secretRef } = await current();
+  const where = { id: secretRef.split(":")[1] };
+  const secret = await prisma.storedSecret.findUniqueOrThrow({ where });
+  assert.ok(!JSON.stringify([secret, saved, await current()]).includes(agentToken));
+
+  const rejected = await user.api("PUT", path, { agentToken: user.token }, 422);
+  assert.equal(rejected.code, "BRIDGE_INVALID_CREDENTIALS");
+  assert.ok(!JSON.stringify(rejected).includes(user.token));
+  assert.equal((await current()).secretRef, secretRef);
+
+  const schedule = await user.create();
+  await user.advanceTo("2027-01-04 10:10");
+  assert.equal((await user.calls(schedule.id))[0].status, "IN_PROGRESS");
+  await user.api("PUT", path, { identifier: "AGENT1001", password: "bridge-demo" }, 409);
+  await user.advanceTo("2027-01-04 11:00");
+  assert.equal((await user.calls(schedule.id))[0].status, "COMPLETED");
+  await user.api("DELETE", path);
+  assert.equal(await prisma.storedSecret.findUnique({ where }), null);
+});
+
+test("an expired agent connection requires manual replacement and never joins as a guest", async () => {
+  const user = await createUser({ connected: false });
+  const path = "/bridge/connection";
+  const credentials = { agentToken: "bridge-agent-demo" };
+  await user.api("PUT", path, credentials);
+  const schedule = await user.create(standup());
+  await user.simulate({ loginState: "EXPIRED" });
+  await user.advanceTo("2027-01-04 11:00");
+  const [first] = await user.calls(schedule.id);
+  assert.deepEqual([first.status, first.reason, first.joinedAt], ["FAILED", "LOGIN_EXPIRED", null]);
+  assert.equal((await user.api("GET", path)).status, "NEEDS_ATTENTION");
+  assert.equal((await user.notifications())[0].type, "BRIDGE_ATTENTION");
+  await user.simulate({ loginState: "VALID" });
+  await user.api("PUT", path, credentials);
+  await user.advanceTo("2027-01-05 11:00");
+  assert.equal((await user.calls(schedule.id))[1].status, "COMPLETED");
+});
+
 test("A02 another user sees nothing", async () => {
   const [a, b] = await Promise.all([createUser(), createUser()]);
   const schedule = await a.create(standup({ summaryEnabled: true }));
@@ -373,6 +427,7 @@ test("A16 the reminder leads to one date, and only that date changes", async () 
 test("A17 the simulation is labelled", async () => {
   const user = await createUser({ connected: false });
   const config = await user.api("GET", "/bridge/config");
+  assert.deepEqual([config.executionEnabled, config.browserConfigured, config.agentClaimRequired], [true, false, false]);
   assert.deepEqual([config.mode, config.isSimulation], ["SIMULATION", true]);
   assert.equal(config.capabilities.microphone.available, false);
 });

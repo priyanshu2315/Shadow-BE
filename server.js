@@ -3,8 +3,10 @@ import { checkDatabase } from "./src/config/database.js";
 import { env } from "./src/config/env.js";
 import { logger } from "./src/config/logger.js";
 import { startRealtime } from "./src/realtime.js";
+import { checkDatabaseMode } from "./src/services/deployment.service.js";
 
 await checkDatabase();
+await checkDatabaseMode();
 
 const server = app.listen(env.PORT, (error) => {
   if (error) throw error;
