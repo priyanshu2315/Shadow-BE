@@ -1,0 +1,344 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------- Accounts ----------
+
+model User {
+  id                 String    @id @default(uuid())
+  email              String    @unique
+  passwordHash       String
+  name               String
+  timezone           String
+  // Defaults copied into new schedules.
+  notifyOnCompletion Boolean   @default(true)
+  notifyOnFailure    Boolean   @default(true)
+  emailVerifiedAt    DateTime? @db.Timestamptz(3)
+  disabledAt         DateTime? @db.Timestamptz(3)
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
+
+  sessions          Session[]
+  authTokens        AuthToken[]
+  bridgeConnections BridgeConnection[]
+  schedules         Schedule[]
+  calls             Call[]
+  summaries         Summary[]
+  notifications     Notification[]
+  auditEvents       AuditEvent[]
+  simulationState   SimulationState?
+
+  @@map("users")
+}
+
+model Session {
+  id        String    @id @default(uuid())
+  userId    String
+  expiresAt DateTime  @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+enum AuthTokenType {
+  VERIFY_EMAIL
+  RESET_PASSWORD
+}
+
+model AuthToken {
+  id        String        @id @default(uuid())
+  userId    String
+  type      AuthTokenType
+  tokenHash String        @unique
+  expiresAt DateTime      @db.Timestamptz(3)
+  usedAt    DateTime?     @db.Timestamptz(3)
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+  @@map("auth_tokens")
+}
+
+// ---------- Bridge ----------
+
+enum BridgeConnectionStatus {
+  CONNECTED
+  NEEDS_ATTENTION
+  DISCONNECTED
+}
+
+// A partial unique index (see the migration) allows one non-disconnected row per user.
+model BridgeConnection {
+  id               String                 @id @default(uuid())
+  userId           String
+  maskedIdentifier String
+  identifierHash   String
+  // Reference to the secret store. The password itself is never kept here.
+  secretRef        String?
+  status           BridgeConnectionStatus
+  statusReason     String?
+  lastVerifiedAt   DateTime               @db.Timestamptz(3)
+  disconnectedAt   DateTime?              @db.Timestamptz(3)
+  createdAt        DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime               @updatedAt @db.Timestamptz(3)
+  user             User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("bridge_connections")
+}
+
+// Used only when SECRET_STORE=database.
+model StoredSecret {
+  id         String   @id @default(uuid())
+  ciphertext String
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@map("stored_secrets")
+}
+
+// ---------- Schedules and calls ----------
+
+enum ScheduleType {
+  ONE_TIME
+  RECURRING
+}
+
+enum LinkMode {
+  SAME_LINK
+  NEW_LINK_EACH_CALL
+}
+
+enum ScheduleStatus {
+  SCHEDULED
+  PAUSED
+  FINISHED
+  CANCELLED
+}
+
+model Schedule {
+  id                  String         @id @default(uuid())
+  userId              String
+  requestId           String
+  meetingName         String
+  type                ScheduleType
+  // Local calendar dates (YYYY-MM-DD) and clock times (HH:mm) in `timezone`.
+  startDate           String
+  untilDate           String?
+  weekdays            Int[]
+  startTime           String
+  endTime             String
+  timezone            String
+  linkMode            LinkMode
+  linkCiphertext      String?
+  maskedLink          String?
+  microphone          Boolean        @default(false)
+  camera              Boolean        @default(false)
+  summaryEnabled      Boolean        @default(false)
+  notifyOnCompletion  Boolean
+  notifyOnFailure     Boolean
+  status              ScheduleStatus @default(SCHEDULED)
+  pauseReason         String?
+  // Calls exist as rows up to and including this local date.
+  materializedThrough String
+  // The rule above applies from this local date. Earlier calls keep their own values.
+  effectiveFrom       String
+  createdAt           DateTime       @db.Timestamptz(3)
+  updatedAt           DateTime       @updatedAt @db.Timestamptz(3)
+  user                User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  calls               Call[]
+
+  @@unique([userId, requestId])
+  @@index([userId, status])
+  @@index([status, type, materializedThrough])
+  @@map("schedules")
+}
+
+enum CallStatus {
+  NEEDS_LINK
+  SCHEDULED
+  JOINING
+  WAITING_FOR_HOST
+  IN_PROGRESS
+  RECONNECTING
+  COMPLETED
+  SKIPPED
+  FAILED
+  CANCELLED
+}
+
+enum SummaryStatus {
+  OFF
+  PENDING
+  GENERATING
+  READY
+  UNAVAILABLE
+  FAILED
+}
+
+// One date of a schedule. A partial unique index (see the migration) allows one active call per user.
+model Call {
+  id                String        @id @default(uuid())
+  scheduleId        String
+  userId            String
+  // Snapshot of the effective values, so later schedule edits never rewrite past calls.
+  meetingName       String
+  localDate         String
+  startTime         String
+  endTime           String
+  timezone          String
+  startAt           DateTime      @db.Timestamptz(3)
+  endAt             DateTime      @db.Timestamptz(3)
+  timeIssue         String?
+  linkCiphertext    String?
+  maskedLink        String?
+  microphone        Boolean       @default(false)
+  camera            Boolean       @default(false)
+  summaryEnabled    Boolean       @default(false)
+  linkOverridden    Boolean       @default(false)
+  timeOverridden    Boolean       @default(false)
+  summaryOverridden Boolean       @default(false)
+  // Result
+  status            CallStatus
+  reason            String?
+  joinedAt          DateTime?     @db.Timestamptz(3)
+  leftAt            DateTime?     @db.Timestamptz(3)
+  connectedSeconds  Int?
+  joinAttempts      Int           @default(0)
+  reconnectAttempts Int           @default(0)
+  retryCount        Int           @default(0)
+  nextRetryAt       DateTime?     @db.Timestamptz(3)
+  linkReminderAt    DateTime?     @db.Timestamptz(3)
+  precheckedAt      DateTime?     @db.Timestamptz(3)
+  // Live only: when the worker last saw its own browser session for this call.
+  sessionSeenAt     DateTime?     @db.Timestamptz(3)
+  // Simulation only: which automatic retry succeeds. Null means none.
+  simulatedRecovery Int?
+  summaryStatus     SummaryStatus @default(OFF)
+  summaryReason     String?
+  createdAt         DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime      @updatedAt @db.Timestamptz(3)
+
+  schedule    Schedule         @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connections CallConnection[]
+  summary     Summary?
+
+  @@unique([scheduleId, localDate])
+  @@index([userId, startAt])
+  @@index([status, startAt])
+  @@index([summaryStatus])
+  @@map("calls")
+}
+
+// A confirmed connection interval. Gaps between rows are network interruptions.
+model CallConnection {
+  id             String    @id @default(uuid())
+  callId         String
+  connectedAt    DateTime  @db.Timestamptz(3)
+  disconnectedAt DateTime? @db.Timestamptz(3)
+  call           Call      @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@index([callId])
+  @@map("call_connections")
+}
+
+model Summary {
+  id               String   @id @default(uuid())
+  callId           String   @unique
+  userId           String
+  overview         String
+  discussionPoints Json
+  decisions        Json
+  actionItems      Json
+  mentions         Json
+  isPartial        Boolean  @default(false)
+  source           String
+  createdAt        DateTime @db.Timestamptz(3)
+  call             Call     @relation(fields: [callId], references: [id], onDelete: Cascade)
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("summaries")
+}
+
+// ---------- Notifications and activity ----------
+
+model Notification {
+  id         String    @id @default(uuid())
+  userId     String
+  type       String
+  title      String
+  body       String
+  action     String
+  // Plain references, so deleting history leaves the notification readable.
+  callId     String?
+  scheduleId String?
+  dedupeKey  String
+  readAt     DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @db.Timestamptz(3)
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+model AuditEvent {
+  id         String   @id @default(uuid())
+  userId     String
+  actor      String
+  action     String
+  scheduleId String?
+  callId     String?
+  createdAt  DateTime @db.Timestamptz(3)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([callId])
+  @@index([scheduleId])
+  @@map("audit_events")
+}
+
+// ---------- Simulation and worker health ----------
+
+model SimulationState {
+  userId            String    @id
+  // Demo clock = real time + this offset.
+  clockOffsetMs     BigInt    @default(0)
+  admission         String    @default("AUTO")
+  loginState        String    @default("VALID")
+  linkState         String    @default("VALID")
+  mediaConfirmed    Boolean   @default(true)
+  captionsAvailable Boolean   @default(true)
+  summaryOutcome    String    @default("SUCCESS")
+  // Background clock or reset job.
+  jobStatus         String    @default("IDLE")
+  jobKind           String?
+  jobTargetAt       DateTime? @db.Timestamptz(3)
+  jobStartedAt      DateTime? @db.Timestamptz(3)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("simulation_states")
+}
+
+model WorkerHeartbeat {
+  id         String   @id
+  lastSeenAt DateTime @db.Timestamptz(3)
+
+  @@map("worker_heartbeats")
+}
+
+// One row. Keeps simulated and live data apart: a database belongs to one BRIDGE_MODE.
+model Deployment {
+  id         Int    @id @default(1)
+  bridgeMode String
+
+  @@map("deployment")
+}
