@@ -7,7 +7,7 @@ const key = randomBytes(32);
 export const token = (claims) => jwt.sign(claims, key);
 export const AGENT_TOKEN = token({ agent: true });
 export const site = { hasStatus: true, foreignRequests: 0, unexpectedUrls: 0 };
-const rooms = new Map();
+export const rooms = new Map();
 
 export function openFakeRoom(code, input = {}) {
   const room = {
@@ -30,6 +30,13 @@ const app = (code) => `
       const result = await fetch("/api/agent", { method: "POST", body: token });
       if (!result.ok) { root.innerHTML = '<span class="guest">Guest</span>'; return; }
       if (!(await result.text())) return;
+      const direct = ${JSON.stringify(Boolean(rooms.get(code)?.direct))};
+      // Like the real Bridge: without a microphone it draws the room but never joins.
+      let hasMicrophone = false;
+      if (direct) {
+        hasMicrophone = await navigator.mediaDevices.getUserMedia({ audio: true }).then(() => true, () => false);
+        if (hasMicrophone) await act("open");
+      }
       if (!code) {
         root.innerHTML = '<span class="account">AGENT1001</span><span class="agent">Agent</span>';
         return;
@@ -37,10 +44,14 @@ const app = (code) => `
       let previous;
       const update = async () => {
         const room = await (await fetch("/api/room/" + code)).json();
+        if (direct && !hasMicrophone) room.state = "joined";
+        if (direct) globalThis.CLIENT = { _joined: hasMicrophone && room.state === "joined" && !room.isUnconfirmed };
         if (JSON.stringify(room) === previous) return;
         previous = JSON.stringify(room);
+        if (direct && room.state === "removed") { location.href = "/"; return; }
         root.innerHTML = '<span class="account">' + (room.identifier || "AGENT1001") + '</span>' +
           (room.shownAs === "assistant" ? '<span class="agent">Agent</span>' : '') +
+          (direct && room.state === "joined" && room.name ? '<span class="self-name">' + room.name + '</span>' : '') +
           '<span class="mic-' + room.microphone + '">Microphone</span>' +
           '<span class="cam-' + room.camera + '">Camera</span>' +
           '<span class="' + room.state + '">' + room.state + '</span>' +
@@ -64,6 +75,10 @@ function answer(request) {
   if (action === "agent") return { status: request.postData() === AGENT_TOKEN ? 200 : 401, body: site.hasStatus ? "accepted" : "" };
   if (action === "room") return { json: room ?? { state: "not-found" } };
   if (action === "join") Object.assign(room, { joins: room.joins + 1, people: room.people + 1, state: room.afterJoin });
+  // A public room without a Join button. A private one still shows its button first.
+  if (action === "open" && room.state === "ready" && !room.isPrivate) {
+    Object.assign(room, { joins: room.joins + 1, people: room.people + 1, state: room.afterJoin });
+  }
   if (action === "leave") Object.assign(room, { people: room.people - 1, state: "ready" });
   return { body: "" };
 }

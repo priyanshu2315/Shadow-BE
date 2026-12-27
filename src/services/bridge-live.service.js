@@ -67,7 +67,9 @@ async function endSession(callId) {
 
 async function enter(session, credentials) {
   if (!bridgePage.isAgentToken(credentials.agentToken)) return { state: "FAILED", reason: "LOGIN_EXPIRED" };
-  const opened = await openBrowser(env.BRIDGE_ORIGIN, { agentToken: credentials.agentToken });
+  const opened = await openBrowser(env.BRIDGE_ORIGIN, {
+    agentToken: credentials.agentToken, silentMicrophone: bridgePage.entersOnOpen,
+  });
   Object.assign(session, opened);
   // The call may have ended while the browser was starting.
   if (session.isClosed) {
@@ -78,16 +80,27 @@ async function enter(session, credentials) {
   const { identifier, problem } = await bridgePage.verifyAgent(opened.page, credentials.agentToken);
   if (problem) return { state: "FAILED", reason: problem };
   session.identifier = identifier;
-  session.step = "open room";
-  const roomProblem = await bridgePage.openRoom(opened.page, session.meetingUrl, identifier);
-  if (roomProblem) return { state: "FAILED", reason: roomProblem };
+  if (!bridgePage.entersOnOpen) {
+    session.step = "open room";
+    const roomProblem = await bridgePage.openRoom(opened.page, session.meetingUrl, identifier);
+    if (roomProblem) return { state: "FAILED", reason: roomProblem };
+  }
   const current = await callRepository.findById(session.callId);
   if (session.isClosed || !["JOINING", "RECONNECTING"].includes(current?.status) ||
       current.nextRetryAt || current.startAt > new Date() || current.endAt <= new Date()) {
     return { state: "FAILED", reason: "START_MISSED" };
   }
   session.step = "join";
+  if (bridgePage.entersOnOpen) return bridgePage.enterByOpening(opened.page, session.meetingUrl, identifier);
   return bridgePage.enterRoom(opened.page, session.meetingUrl, identifier, current.endAt);
+}
+
+// Names are private, so only what they say about the assistant is logged.
+async function logEntry({ callId, state, page, identifier }) {
+  const status = await bridgePage.readStatus(page).catch(() => null);
+  logger.info("Entered a Bridge room", {
+    callId, state, shownAs: status?.shownAs, isExpectedAccount: status?.identifier === identifier,
+  });
 }
 
 // Possible answers: ADMITTED, WAITING, RETRY (temporary problem) or FAILED with a reason.
@@ -116,8 +129,10 @@ export async function join({ call, credentials, meetingUrl, onEvent }) {
   }
 
   const isInside = ["ADMITTED", "WAITING"].includes(result.state) && !session.isClosed;
-  if (isInside) session.state = result.state;
-  else if (sessions.get(call.id) === session) await endSession(call.id);
+  if (isInside) {
+    session.state = result.state;
+    logEntry(session);
+  } else if (sessions.get(call.id) === session) await endSession(call.id);
   else await closeBrowser(session);
   if (!isInside && ["ADMITTED", "WAITING"].includes(result.state)) result = { state: "RETRY" };
   return { ...result, at: new Date() };
@@ -160,11 +175,12 @@ async function deliver(session) {
 // What the state shown by Bridge means for a call that is waiting or admitted.
 function judge({ state, page, meetingUrl, identifier }, status) {
   const isAdmitted = state === "ADMITTED";
-  if (["denied", "removed"].includes(status?.room)) return { event: isAdmitted ? "REMOVE" : "DENY" };
+  if (["denied", "removed", "left"].includes(status?.room)) return { event: isAdmitted ? "REMOVE" : "DENY" };
   if (status?.room === "ended") return isAdmitted ? { event: "HOST_END" } : { event: "STOP", reason: "NEVER_ADMITTED" };
   if (status?.account === "signed-out") return { event: "STOP", reason: "LOGIN_EXPIRED" };
   if (["joined", "waiting"].includes(status?.room)) {
-    const problem = bridgePage.findRoomProblem(page, status, meetingUrl, identifier);
+    const problem = bridgePage.findRoomProblem(page, status, meetingUrl, identifier, isAdmitted);
+    if (problem && bridgePage.isStillLoading(status)) return "UNCLEAR";
     if (problem) return { event: "STOP", reason: problem };
     if (status.room === "joined") return isAdmitted ? null : { event: "ADMIT" };
     return isAdmitted ? "UNCLEAR" : null;
@@ -185,7 +201,12 @@ async function checkRoomOnce(session) {
 async function checkRoom(session) {
   if (session.pending) return deliver(session);
   if (session.state === "JOINING") return;
-  const status = await bridgePage.readStatus(session.page).catch(() => null);
+  let status = await bridgePage.readStatus(session.page).catch(() => null);
+  if (bridgePage.entersOnOpen && session.state === "WAITING" && status?.room === "joined") {
+    // The host has just admitted the assistant, so the media controls appear only now.
+    await bridgePage.turnMediaOff(session.page, status).catch(() => {});
+    status = await bridgePage.readStatus(session.page).catch(() => null);
+  }
   if (session.isClosed) return;
 
   const result = judge(session, status);

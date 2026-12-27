@@ -16,9 +16,22 @@ export function keepMediaOff(context, origin) {
   }, origin);
 }
 
+// Some Bridge versions ask for a microphone before they join, even when muted, and never join
+// without one. This hands out an artificial track that is always silent. The browser still has
+// no permission for a real microphone, and every request for a camera is refused.
+function provideSilentMicrophone(context, origin) {
+  return context.addInitScript((origin) => {
+    if (globalThis.location.origin !== origin || !globalThis.MediaDevices) return;
+    globalThis.MediaDevices.prototype.getUserMedia = async (constraints) => {
+      if (!constraints?.audio || constraints.video) throw new DOMException("Permission denied", "NotAllowedError");
+      return new globalThis.AudioContext().createMediaStreamDestination().stream;
+    };
+  }, origin);
+}
+
 // Opens a separate browser for one Bridge session, so users never share cookies and
 // closing it frees everything. The page gets no camera, no microphone and no sound.
-export async function openBrowser(origin, { agentToken, headless = true, allowPreviewTab = false } = {}) {
+export async function openBrowser(origin, { agentToken, headless = true, allowPreviewTab = false, silentMicrophone = false } = {}) {
   const browser = await chromium.launch({
     headless,
     channel: "chromium",
@@ -43,6 +56,7 @@ export async function openBrowser(origin, { agentToken, headless = true, allowPr
       serviceWorkers: "block",
     });
     await keepMediaOff(context, origin);
+    if (silentMicrophone) await provideSilentMicrophone(context, origin);
     context.setDefaultTimeout(10_000);
     const page = await context.newPage();
     context.on("page", async (popup) => {

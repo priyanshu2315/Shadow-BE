@@ -1,0 +1,17 @@
+{
+  "entersOnOpen": true,
+  "joinedFlag": "CLIENT._joined",
+  "identifier": ".account",
+  "participantName": ".self-name",
+  "signedOut": ".guest",
+  "join": ".join",
+  "leave": ".leave",
+  "joined": ".joined",
+  "waiting": ".waiting",
+  "microphoneOff": ".mic-off",
+  "cameraOff": ".cam-off",
+  "muteMicrophone": ".mic-on",
+  "turnCameraOff": ".cam-on",
+  "notFound": ".not-found",
+  "reconnecting": ".reconnecting"
+}

@@ -53,6 +53,7 @@ const env = {
   SECRET_STORE: "database",
   BRIDGE_MODE: "simulation",
   BRIDGE_REQUIRE_AGENT_CLAIM: "true",
+  BRIDGE_REQUIRE_AGENT_NAME: "true",
   BRIDGE_UI_FILE: "",
   BRIDGE_TEST_AGENT_TOKEN: "",
   BRIDGE_TEST_LINK: "",

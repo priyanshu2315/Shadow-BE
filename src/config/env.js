@@ -53,6 +53,8 @@ const schema = z
 
     BRIDGE_MODE: z.enum(["simulation", "live"]).default("simulation"),
     BRIDGE_REQUIRE_AGENT_CLAIM: flag.default(true),
+    // false: Shadow may stay in a room under a name that does not show that it is an assistant.
+    BRIDGE_REQUIRE_AGENT_NAME: flag.default(true),
     BRIDGE_ORIGIN: httpsOrigin.default("https://bridge.example.test"),
     BRIDGE_MEETING_LINKS: list.pipe(z.array(linkPattern).min(1)).prefault("https://meet.example.test/m/{code}"),
     // Live calls one worker holds at the same time. Each one is a running browser.

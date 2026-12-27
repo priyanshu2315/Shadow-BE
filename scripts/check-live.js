@@ -34,14 +34,20 @@ async function check(page, agentToken, link) {
   const { identifier, problem } = await bridge.verifyAgent(page, agentToken);
   if (problem) return problem;
   console.log("Bridge displayed the signed-in agent.");
-  const roomProblem = await bridge.openRoom(page, link, identifier);
-  if (roomProblem) return roomProblem;
-  console.log("Test room, agent identity, microphone off and camera off confirmed.");
-  if (preflight) {
-    console.log("Preflight complete. No entry requested.");
-    return;
+  let result;
+  if (bridge.entersOnOpen) {
+    if (preflight) return "This Bridge enters a room as soon as it opens, so there is no preflight for it.";
+    result = await bridge.enterByOpening(page, link, identifier);
+  } else {
+    const roomProblem = await bridge.openRoom(page, link, identifier);
+    if (roomProblem) return roomProblem;
+    console.log("Test room, agent identity, microphone off and camera off confirmed.");
+    if (preflight) {
+      console.log("Preflight complete. No entry requested.");
+      return;
+    }
+    result = await bridge.enterRoom(page, link, identifier);
   }
-  const result = await bridge.enterRoom(page, link, identifier);
   if (result.state === "FAILED") return result.reason;
 
   let joinedAt = null;
@@ -49,9 +55,9 @@ async function check(page, agentToken, link) {
   while (true) {
     const status = await bridge.readStatus(page);
     if (!["waiting", "joined"].includes(status?.room)) return "Unexpected room state";
-    const reason = bridge.findRoomProblem(page, status, link, identifier);
-    if (reason) return reason;
-    if (status.room === "joined" && !joinedAt) {
+    const reason = bridge.findRoomProblem(page, status, link, identifier, Boolean(joinedAt));
+    if (reason && !bridge.isStillLoading(status)) return reason;
+    if (status.room === "joined" && !reason && !joinedAt) {
       joinedAt = Date.now();
       console.log("Admitted. Check the agent label from a second account. Leaving in 30 seconds.");
     }
@@ -92,10 +98,11 @@ async function run() {
   } catch {
     return stop("Use an approved Bridge test room URL matching BRIDGE_MEETING_LINKS.");
   }
-  const { browser, page } = await openBrowser(origin, { agentToken, headless: !preview, allowPreviewTab: preview });
+  const { browser, page } = await openBrowser(origin, { agentToken, headless: !preview, allowPreviewTab: preview, silentMicrophone: !preview && bridge.entersOnOpen });
   try {
     if (preview) {
       console.log("The first tab shows the account and the second shows the test room. Shadow will not click Join.");
+      console.log("Some Bridge rooms are entered as soon as they open. Use an empty test room.");
       console.log("Close the window to finish. This preview expires in ten minutes.");
       await page.goto(origin, { waitUntil: "domcontentloaded" });
       const room = await page.context().newPage();

@@ -22,6 +22,8 @@ You need Node.js 22.12 or newer, a PostgreSQL URL and a Redis URL.
    - `npm run worker:dev` – joins calls, sends emails, writes summaries
 6. Open http://localhost:4000/api/health. It answers `{"data":{"status":"ok"}}`.
 
+Or start both in one terminal with `npm run start:all`. It restarts a program that stops, but not after code changes.
+
 Without the worker, schedules are saved but nothing happens at the start time.
 
 Optional demo account: `npm run db:seed -- demo@example.com a-password`
@@ -37,6 +39,7 @@ Optional demo account: `npm run db:seed -- demo@example.com a-password`
 | `npm run bridge:preview` | Opens the real Bridge account and test room with an agent token. Does not click Join |
 | `npm run bridge:check-live` | Requests entry to the real test room as an agent and leaves after 30 seconds of admission |
 | `npm run db:migrate` | Create a migration after changing `prisma/schema.prisma` |
+| `npm run start:all` | The API and the worker in one terminal |
 | `npm start`, `npm run worker` | Production versions of the two programs |
 
 ## Simulated Bridge agent
