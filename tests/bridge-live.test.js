@@ -223,10 +223,20 @@ test("keeps the browser on approved addresses with both media preferences off", 
   t.after(() => clean.browser.close());
   await clean.page.goto("https://bridge.example.com/");
   assert.equal(await clean.page.evaluate(() => globalThis.localStorage.getItem("authToken")), null);
-  const microphone = await clean.page.evaluate(() =>
-    navigator.mediaDevices.getUserMedia({ audio: true }).then(() => "open", (error) => error.name),
-  );
-  assert.equal(microphone, "NotAllowedError");
+  for (const [name, constraints] of [["microphone", { audio: true }], ["camera", { video: true }]]) {
+    const result = await clean.page.evaluate(async ({ name, constraints }) => {
+      const permission = (await navigator.permissions.query({ name })).state;
+      const outcome = await navigator.mediaDevices.getUserMedia(constraints).then((stream) => {
+        stream.getTracks().forEach((track) => track.stop());
+        return "open";
+      }, (error) => error.name);
+      return { permission, outcome };
+    }, { name, constraints });
+    assert.equal(result.permission, "denied", `${name} permission must stay denied`);
+    // Headless Linux runners may report a missing device before checking permission.
+    assert.ok(["NotAllowedError", "NotFoundError"].includes(result.outcome),
+      `${name} must not open; received ${result.outcome}`);
+  }
 });
 
 test("the browser preview can open the account and room without clicking Join", async (t) => {
