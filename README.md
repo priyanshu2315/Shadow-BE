@@ -2,12 +2,13 @@
 
 Backend for scheduling Bridge meetings that a cloud assistant attends, with one result and one optional summary per call.
 
-**Simulation** is the default for the API and worker. **Live** uses a dedicated Bridge agent token in a temporary Chromium browser. The actual Bridge page controls still need verification. See [Live mode](#live-mode).
+**Simulation** is the default for the API and worker. **Live** uses a dedicated Bridge agent token in a temporary Chromium browser. The user has confirmed that Bridge displays the agent name. See [Live mode](#live-mode) and [release status](docs/RELEASE_STATUS.md) for the remaining integration checks.
 
 - What it does: [docs/PRODUCT.md](docs/PRODUCT.md) (working name there: MeetPilot)
 - How the code is organised: [docs/BACKEND_ARCHITECTURE.md](docs/BACKEND_ARCHITECTURE.md)
 - For the frontend: [docs/FRONTEND_API.md](docs/FRONTEND_API.md)
 - [Bridge browser setup and test procedure](docs/BRIDGE_CHANGES.md)
+- [Cloud deployment and operations](docs/DEPLOYMENT.md)
 
 ## Setup
 
@@ -35,6 +36,8 @@ Optional demo account: `npm run db:seed -- demo@example.com a-password`
 | `npm test` | All tests, on a temporary PostgreSQL. Your database and Redis are not used |
 | `npm test -- tests/auth.test.js` | One test file |
 | `npm run lint` | Code checks |
+| `npm run deploy:check -- --browser` | Validate configuration and launch Chromium without joining a meeting |
+| `npm run deploy:init` | Generate unique server secrets in `.env.server` without replacing existing values |
 | `npm run bridge:check` | Opens the Bridge beta for a look by hand, see [Manual Bridge check](#manual-bridge-check) |
 | `npm run bridge:preview` | Opens the real Bridge account and test room with an agent token. Does not click Join |
 | `npm run bridge:check-live` | Requests entry to the real test room as an agent and leaves after 30 seconds of admission |
@@ -103,8 +106,8 @@ Good to know:
 
 ## What is not built
 
-- **A live test.** The live mode was tested only against a small stand-in website (`tests/fake-bridge.js`). The checks with a test room in PRODUCT.md section 11 are open.
+- **Cloud execution verification.** The user has confirmed the real Bridge agent name; automated live-mode tests use a stand-in website (`tests/fake-bridge.js`). Scheduled execution on a cloud host still needs the test in PRODUCT.md section 11.
 - **AI summaries.** There is no approved transcript source yet. Simulation shows fixed sample texts; in live mode summaries are unavailable.
 - **Name alerts and mobile notifications.** They need approved captions and a delivery channel.
-- **Cloud deployment.** Not set up. The host must run `npm start` and `npm run worker` permanently.
+- **Provisioned cloud host.** Docker, Compose, preflight checks and a [deployment runbook](docs/DEPLOYMENT.md) are included. A target host, domains and production SMTP settings still need to be supplied.
 - **Google Secret Manager** (`SECRET_STORE=gcp`) is written but was never run against a real Google project.

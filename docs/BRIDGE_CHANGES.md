@@ -4,7 +4,7 @@ Shadow uses Playwright Chromium on the API host for token checks and on the work
 
 The browser sets `micEnabled` and `videoEnabled` to the string `"false"` in Bridge local storage before each page loads and restores both if they change. It denies device access and also checks the visible muted indicators before joining and throughout the call.
 
-Chromium has been exercised against the local test site. The actual beta controls and the participant label on a second account still need verification.
+Chromium has automated coverage against the local test site. On 28 December 2026 the user confirmed that Bridge displays the agent with its name. The current local controls are in `.tmp/bridge-ui.json`. Cloud scheduling, media and departure checks remain separate; see [release status](RELEASE_STATUS.md) and [deployment](DEPLOYMENT.md).
 
 ## 1. Preview the account and test room
 

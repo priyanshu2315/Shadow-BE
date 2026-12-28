@@ -11,3 +11,4 @@
 !scripts/
 !scripts/check-live.js
 !scripts/worker-health.js
+!scripts/check-deployment.js

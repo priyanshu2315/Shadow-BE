@@ -64,6 +64,20 @@ const env = {
 
 const run = (args) => spawnSync(process.execPath, args, { stdio: "inherit", env }).status ?? 1;
 
+async function stopPostgres() {
+  if (process.platform !== "win32" || !postgres.process) return postgres.stop();
+  // embedded-postgres uses taskkill on Windows and waits forever if that command
+  // is denied. pg_ctl stops only this temporary cluster and waits for its children.
+  const { pg_ctl: pgCtl } = await import("@embedded-postgres/windows-x64");
+  const stopped = spawnSync(pgCtl, ["-D", join(directory, "data"), "stop", "-m", "fast", "-w", "-t", "10"], {
+    stdio: "inherit", windowsHide: true, timeout: 15_000,
+  });
+  if (stopped.status !== 0) throw new Error("Could not stop the temporary test database.");
+  // The pinned helper keeps this handle for its exit hook. The cluster is already
+  // stopped, so prevent a second stop waiting for an exit event that has fired.
+  postgres.process = undefined;
+}
+
 let status;
 try {
   await postgres.initialise();
@@ -75,7 +89,7 @@ try {
     status = run(["--test", "--test-concurrency=1", ...(files.length ? files : ["tests/**/*.test.js"])]);
   }
 } finally {
-  await postgres.stop().catch(() => {});
+  await stopPostgres();
   rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 process.exitCode = status ?? 1;
