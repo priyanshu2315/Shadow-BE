@@ -72,8 +72,8 @@ services:
     build:
       context: .
       target: migrate
-    image: shadow-migrate:${SHADOW_VERSION:-local}
-    pull_policy: never
+    # CI publishes this next to the app image as migrate-<tag>; built locally otherwise.
+    image: ${SHADOW_IMAGE:-shadow-be-01}:migrate-${SHADOW_VERSION:-local}
     environment:
       DATABASE_URL: postgresql://shadow:${SHADOW_DB_PASSWORD:?Generate .env.server}@postgres:5432/shadow
     depends_on:
@@ -102,6 +102,14 @@ services:
       timeout: 8s
       retries: 4
       start_period: 40s
+
+  # The separate React app, built with VITE_API_URL=<frontend address>/api. Only with --profile web.
+  frontend:
+    profiles: [web]
+    image: ${SHADOW_FE_IMAGE:-shadow-fe}:${SHADOW_FE_VERSION:-local}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${SHADOW_FE_PORT:-8080}:80"
 
 volumes:
   pgdata:

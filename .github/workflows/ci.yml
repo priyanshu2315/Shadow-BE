@@ -38,12 +38,17 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           image="${DOCKER_USERNAME:-local}/shadow-be-01"
+          tags="sha-$GITHUB_SHA"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
+            tags="$tags latest"
+          fi
+          # The migration image shares the repository: migrate-sha-<commit>, migrate-latest.
           {
             echo 'value<<TAGS'
-            echo "$image:sha-$GITHUB_SHA"
-            if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
-              echo "$image:latest"
-            fi
+            for tag in $tags; do echo "$image:$tag"; done
+            echo 'TAGS'
+            echo 'migrate<<TAGS'
+            for tag in $tags; do echo "$image:migrate-$tag"; done
             echo 'TAGS'
           } >> "$GITHUB_OUTPUT"
       - name: Set up ARM emulation
@@ -62,3 +67,14 @@ jobs:
           tags: ${{ steps.tags.outputs.value }}
           cache-from: type=gha,scope=runtime
           cache-to: type=gha,mode=max,scope=runtime
+      # Runs prisma migrate deploy on the server. The runtime build already built this stage,
+      # so it comes from the builder's cache.
+      - name: Build and publish migrations
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: migrate
+          platforms: ${{ github.event_name == 'push' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.tags.outputs.migrate }}
+          cache-from: type=gha,scope=runtime
