@@ -32,7 +32,7 @@ In the repository, open **Settings → Secrets and variables → Actions → New
 | `DOCKER_USERNAME` | Your Docker Hub username |
 | `DOCKER_PASSWORD` | A Docker Hub access token with Read & Write permissions; use this in place of your account password |
 
-Create Docker Hub repositories named `shadow-server` and `shadow-migrate` in that namespace. Every push runs lint and tests, then publishes both Dockerfile targets for Linux AMD64 and ARM64. Each image gets `sha-<full commit SHA>`. Pushes to the default branch also update `latest`. Pull requests test and build without publishing. Use the same SHA tag for both images when deploying; this also avoids relying on the order in which concurrent builds finish. The server image runs both the API and worker; the migration image applies database migrations.
+Create one Docker Hub repository named `shadow-be-01` in that namespace. Every push runs lint and tests, then publishes the application image for Linux AMD64 and ARM64 with `sha-<full commit SHA>`. Pushes to the default branch also update `latest`. Pull requests test and build without publishing. This image runs both the API and worker. Database migrations use a local image built on the host from the same commit; CI does not publish a second repository.
 
 Application environment values belong in `.env.server` on the host and are injected into both running containers by Compose. The image does not contain `.env`, database passwords, JWT/encryption keys, SMTP credentials or Bridge tokens. Docker Hub credentials are used only for the registry login. Do not add application secrets as Docker build arguments or `ENV` lines: they remain recoverable from the image. The full server configuration template is [deploy/server.env.example](../deploy/server.env.example).
 
@@ -40,26 +40,26 @@ GitHub Actions builds and Docker Hub publishing use their account quotas; keep w
 
 ### Start using published images
 
-Prepare `.env.server` and the controls file as above, then set these three values in `.env.server`:
+Prepare `.env.server` and the controls file as above, then set these two values in `.env.server`:
 
 ```dotenv
-SHADOW_IMAGE=your-docker-id/shadow-server
-SHADOW_MIGRATE_IMAGE=your-docker-id/shadow-migrate
+SHADOW_IMAGE=your-docker-id/shadow-be-01
 SHADOW_VERSION=sha-FULL_COMMIT_SHA
 ```
 
-Use the commit tag from a successful workflow run. On the host, sign in with `docker login` if the repositories are private, then run:
+Check out the commit from a successful workflow run on the host and use its image tag. Sign in with `docker login` if the repository is private, then run:
 
 ```sh
 docker compose --env-file .env.server config --quiet
-docker compose --env-file .env.server pull
+docker compose --env-file .env.server pull api worker postgres redis
+docker compose --env-file .env.server build migrate
 docker compose --env-file .env.server run --rm --no-deps api npm run deploy:check -- --browser
 docker compose --env-file .env.server up -d --no-build
 docker compose --env-file .env.server ps
 curl --fail http://127.0.0.1:4000/api/health/ready
 ```
 
-For subsequent releases, back up the database, change `SHADOW_VERSION` to the new commit tag, then repeat pull and up. Keep `.env.server` unchanged so persistent database passwords and encryption keys continue to match.
+For subsequent releases, back up the database, check out the new commit, change `SHADOW_VERSION` to its tag, then repeat pull, build migrate and up. Preserve the other `.env.server` values so database passwords and encryption keys continue to match.
 
 ### Build directly on the host
 

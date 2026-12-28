@@ -1,7 +1,7 @@
 name: shadow
 
 x-app: &app
-  image: ${SHADOW_IMAGE:-shadow-server}:${SHADOW_VERSION:-local}
+  image: ${SHADOW_IMAGE:-shadow-be-01}:${SHADOW_VERSION:-local}
   init: true
   restart: unless-stopped
   stop_grace_period: 40s
@@ -72,7 +72,8 @@ services:
     build:
       context: .
       target: migrate
-    image: ${SHADOW_MIGRATE_IMAGE:-shadow-migrate}:${SHADOW_VERSION:-local}
+    image: shadow-migrate:${SHADOW_VERSION:-local}
+    pull_policy: never
     environment:
       DATABASE_URL: postgresql://shadow:${SHADOW_DB_PASSWORD:?Generate .env.server}@postgres:5432/shadow
     depends_on:

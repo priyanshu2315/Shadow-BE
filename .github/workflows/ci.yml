@@ -1,4 +1,4 @@
-name: Test and publish Docker images
+name: Publish shadow-be-01
 on:
   push:
   pull_request:
@@ -23,26 +23,8 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: runtime
-            image: shadow-server
-          - target: migrate
-            image: shadow-migrate
     steps:
       - uses: actions/checkout@v4
-      - name: Check registry credentials
-        if: github.event_name == 'push'
-        env:
-          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
-          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
-        run: |
-          if [ -z "$DOCKER_USERNAME" ] || [ -z "$DOCKER_PASSWORD" ]; then
-            echo '::error::Set DOCKER_USERNAME and DOCKER_PASSWORD in repository Actions secrets.'
-            exit 1
-          fi
       - name: Log in to Docker Hub
         if: github.event_name == 'push'
         uses: docker/login-action@v4
@@ -53,10 +35,9 @@ jobs:
         id: tags
         env:
           DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
-          IMAGE: ${{ matrix.image }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          image="${DOCKER_USERNAME:-local}/$IMAGE"
+          image="${DOCKER_USERNAME:-local}/shadow-be-01"
           {
             echo 'value<<TAGS'
             echo "$image:sha-$GITHUB_SHA"
@@ -75,9 +56,9 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          target: ${{ matrix.target }}
+          target: runtime
           platforms: ${{ github.event_name == 'push' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
           push: ${{ github.event_name == 'push' }}
           tags: ${{ steps.tags.outputs.value }}
-          cache-from: type=gha,scope=${{ matrix.target }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+          cache-from: type=gha,scope=runtime
+          cache-to: type=gha,mode=max,scope=runtime

@@ -12,7 +12,7 @@
 - All 77 existing regression tests passed; all four added deployment tests passed separately.
 - ESLint, Compose configuration validation and the local live-configuration Chromium preflight passed.
 - The Windows test cleanup hang was fixed using PostgreSQL's `pg_ctl`; the targeted test run exited successfully and removed its temporary cluster.
-- Container build/start was not executed because the local Docker engine is unavailable. CI now tests and publishes runtime and migration images to Docker Hub on successful pushes, with AMD64/ARM64 support. Workflow YAML and Compose registry image selection were checked locally; the remote workflow has not run here. Configure `DOCKER_USERNAME` and `DOCKER_PASSWORD` in GitHub Actions secrets first.
+- Container build/start was not executed because the local Docker engine is unavailable. CI tests and publishes `shadow-be-01` to Docker Hub on successful pushes, with AMD64/ARM64 support. Migrations are built locally on the deployment host. Workflow YAML and Compose registry image selection were checked locally; the remote workflow has not run here. Configure `DOCKER_USERNAME` and `DOCKER_PASSWORD` in GitHub Actions secrets first.
 
 ## Requires integration details or external access
 
