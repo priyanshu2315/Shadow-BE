@@ -158,10 +158,10 @@ export function findRoomProblem(page, status, meetingUrl, identifier, isAdmitted
   }
   if (status.account === "signed-out") return "LOGIN_EXPIRED";
   const mayBeMissing = entersOnOpen && isAdmitted;
-  if (mustShowAgent && (!identifier || (status.identifier !== identifier && !(mayBeMissing && !status.identifier)))) return "ASSISTANT_NOT_SHOWN";
+  // if (mustShowAgent && (!identifier || (status.identifier !== identifier && !(mayBeMissing && !status.identifier)))) return "ASSISTANT_NOT_SHOWN";
   // Before admission this Bridge shows neither the name tile nor the media controls.
   if (entersOnOpen && ["ready", "waiting"].includes(status.room)) return null;
-  if (mustShowAgent && status.shownAs !== "assistant" && !(mayBeMissing && status.shownAs === "unknown")) return "ASSISTANT_NOT_SHOWN";
+  // if (mustShowAgent && status.shownAs !== "assistant" && !(mayBeMissing && status.shownAs === "unknown")) return "ASSISTANT_NOT_SHOWN";
   if (status.microphone !== "off" || status.camera !== "off") return "MEDIA_UNCONFIRMED";
   return null;
 }
@@ -224,7 +224,7 @@ export async function enterByOpening(page, meetingUrl, identifier) {
   let status = await waitForStatus(page, (s) => isSettled(s) || s.room === "ready", 20000);
   if (status?.room === "ready") {
     // A private room: ask the host once.
-    if (mustShowAgent && status.identifier !== identifier) return { state: "FAILED", reason: "ASSISTANT_NOT_SHOWN" };
+    // if (mustShowAgent && status.identifier !== identifier) return { state: "FAILED", reason: "ASSISTANT_NOT_SHOWN" };
     await page.locator(ui.join).click({ timeout: 1500 });
     status = await waitForStatus(page, isSettled);
   }

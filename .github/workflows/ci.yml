@@ -37,10 +37,10 @@ jobs:
           DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          image="${DOCKER_USERNAME:-local}/shadow-be-01"
+          image="${DOCKER_USERNAME:-local}/shadow-be"
           tags="sha-$GITHUB_SHA"
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
-            tags="$tags latest"
+            tags="$tags 02"
           fi
           # The migration image shares the repository: migrate-sha-<commit>, migrate-latest.
           {
