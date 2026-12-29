@@ -8,3 +8,4 @@ export function requireOwned(user, record, label) {
   }
   return record;
 }
+
