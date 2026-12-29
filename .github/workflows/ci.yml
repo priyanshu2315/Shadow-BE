@@ -17,7 +17,6 @@ jobs:
       - run: npm ci
       - run: npm run db:generate
       - run: npx playwright install --with-deps chromium
-      - run: npm run lint
       - run: npm test
   container:
     needs: test

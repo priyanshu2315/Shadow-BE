@@ -32,7 +32,7 @@ In the repository, open **Settings → Secrets and variables → Actions → New
 | `DOCKER_USERNAME` | Your Docker Hub username |
 | `DOCKER_PASSWORD` | A Docker Hub access token with Read & Write permissions; use this in place of your account password |
 
-Create one Docker Hub repository named `shadow-be-01` in that namespace. Every push runs lint and tests, then publishes the application image for Linux AMD64 and ARM64 with `sha-<full commit SHA>`. Pushes to the default branch also update `latest`. Pull requests test and build without publishing. This image runs both the API and worker. The same repository also receives the migration image, tagged `migrate-sha-<full commit SHA>` and, on the default branch, `migrate-latest`.
+Create one Docker Hub repository named `shadow-be-01` in that namespace. Every push runs the tests, then publishes the application image for Linux AMD64 and ARM64 with `sha-<full commit SHA>`. Pushes to the default branch also update `latest`. Pull requests test and build without publishing. This image runs both the API and worker. The same repository also receives the migration image, tagged `migrate-sha-<full commit SHA>` and, on the default branch, `migrate-latest`.
 
 Application environment values belong in `.env.server` on the host and are injected into both running containers by Compose. The image does not contain `.env`, database passwords, JWT/encryption keys, SMTP credentials or Bridge tokens. Docker Hub credentials are used only for the registry login. Do not add application secrets as Docker build arguments or `ENV` lines: they remain recoverable from the image. The full server configuration template is [deploy/server.env.example](../deploy/server.env.example).
 
