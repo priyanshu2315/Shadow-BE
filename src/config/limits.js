@@ -31,17 +31,26 @@ export const limits = Object.freeze({
   // ... before another worker may take the call over.
   sessionLostMs: 60 * SECOND,
   credentialChecksPerWindow: 10,
+  // One conversation about the user causes one alert.
+  mentionPauseMs: 2 * MINUTE,
 
   // Summaries
   staleSummaryMs: 10 * MINUTE,
   minimumSummarySeconds: 60,
 
-  // Worker
+  // Worker. The tick and the maintenance only read PostgreSQL.
   tickEveryMs: 15 * SECOND,
   planWindowMs: 20 * SECOND,
   maintenanceEveryMs: 10 * MINUTE,
   workerSeenWithinMs: 90 * SECOND,
   workerConcurrency: 10,
+  // Hosted Redis counts every command, so an idle worker asks as rarely as possible. A new job
+  // still wakes it at once. Keep the wait below lateStartGraceMs: if a connection dies unnoticed,
+  // a call starts late by up to this time.
+  queueWaitMs: 2 * MINUTE,
+  // How often to look for jobs of a worker that crashed.
+  stalledJobsEveryMs: 5 * MINUTE,
+  redisReconnectMaxMs: 30 * SECOND,
 
   // Accounts
   verifyEmailTtlMs: DAY,

@@ -1,7 +1,7 @@
 import { createAdapter } from "@socket.io/redis-adapter";
 import { Server } from "socket.io";
 import { env } from "./config/env.js";
-import { createBlockingConnection } from "./config/redis.js";
+import { createBlockingConnection, producerConnection } from "./config/redis.js";
 import { requireSocketAuth } from "./middlewares/auth.middleware.js";
 import { sessionRoom, userRoom } from "./services/realtime.service.js";
 
@@ -10,7 +10,8 @@ import { sessionRoom, userRoom } from "./services/realtime.service.js";
 export function startRealtime(httpServer) {
   const io = new Server(httpServer, {
     cors: { origin: env.CORS_ORIGINS },
-    adapter: createAdapter(createBlockingConnection("socket-publish"), createBlockingConnection("socket-subscribe")),
+    // Subscribing needs a connection of its own.
+    adapter: createAdapter(producerConnection, createBlockingConnection("socket-subscribe")),
   });
   io.use(requireSocketAuth);
   io.on("connection", (socket) => {

@@ -17,6 +17,9 @@ model User {
   // Defaults copied into new schedules.
   notifyOnCompletion Boolean   @default(true)
   notifyOnFailure    Boolean   @default(true)
+  // Names to listen for in live calls. Empty: Shadow does not listen.
+  mentionNames       String[]  @default([])
+  mentionEmail       Boolean   @default(true)
   emailVerifiedAt    DateTime? @db.Timestamptz(3)
   disabledAt         DateTime? @db.Timestamptz(3)
   createdAt          DateTime  @default(now()) @db.Timestamptz(3)

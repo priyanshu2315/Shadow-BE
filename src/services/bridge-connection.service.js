@@ -56,6 +56,29 @@ export async function test(credentials) {
   return identifier;
 }
 
+// Checks the token that is already saved and records the result. A token that Bridge no longer
+// accepts is an answer, not an error; a temporary problem of Bridge changes nothing.
+export async function checkSaved(user) {
+  const current = await bridgeConnectionRepository.findCurrent(user.id);
+  const credentials = current && (await secretService.readCredentials(current));
+  if (!credentials) throw new AppError(404, "Bridge is not connected.", "BRIDGE_NOT_CONNECTED");
+
+  const problem = await bridge.checkSession({ userId: user.id, credentials });
+  if (problem && !outcome.isBridgeProblem(problem)) throw new AppError(...PROBLEMS[problem]);
+
+  const now = await clockService.now(user.id);
+  const connection = await runChange(user.id, now, async (db) => {
+    const latest = await bridgeConnectionRepository.findCurrent(user.id, db);
+    // Replaced or disconnected while the check was running: the result belongs to the old token.
+    if (latest?.secretRef !== current.secretRef) return latest;
+    const data = problem
+      ? { status: "NEEDS_ATTENTION", statusReason: problem }
+      : { status: "CONNECTED", statusReason: null, lastVerifiedAt: now };
+    return bridgeConnectionRepository.update(latest.id, data, db);
+  });
+  return toConnectionView(connection);
+}
+
 // Connects, reconnects or replaces. The credentials are always checked before anything is saved.
 export async function save(user, credentials) {
   const identifier = await test(credentials);

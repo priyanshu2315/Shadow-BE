@@ -36,6 +36,18 @@ export const notifyLinkNeeded = (call, changes) =>
     dedupeKey: `link-needed:${call.id}`,
   });
 
+// Says nothing about what was said, because alerts can be visible to others.
+export const notifyMention = (call, now, changes) =>
+  changes.notify({
+    type: "NAME_MENTIONED",
+    title: "Somebody may have said your name",
+    body: `In “${call.meetingName}”. Join the meeting if you are needed.`,
+    action: "JOIN_CALL",
+    callId: call.id,
+    scheduleId: call.scheduleId,
+    dedupeKey: `mention:${call.id}:${now.getTime()}`,
+  });
+
 async function notifyResult(call, schedule, changes) {
   if (isBridgeProblem(call.reason)) return notifyBridgeProblem(call, call.reason, changes);
 

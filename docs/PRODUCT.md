@@ -115,7 +115,7 @@ The page uses a single form grouped into meeting details, recurrence, media and 
 | Link reuse | Recurring only. Choose **Same link every time** or **New link for each call**. Explain what happens if a link is missing. |
 | Microphone / Camera | Separate switches, off by default. Show the actual available sources and disable unsupported choices. |
 | Generate AI summary | Independent switch. Explain what content will be processed, who can view it and whether the source is available. |
-| Notifications | Completion and failure alerts. Show name-mention alerts only when an authorized live caption source is available. |
+| Notifications | Completion and failure alerts. Show name-mention alerts from an authorized live caption source, or from name spotting on the Shadow server (see section 9). |
 
 ### Preview and save
 
@@ -222,7 +222,7 @@ Each summary shows the meeting name, date, time, timezone and link to the call. 
 
 Provide an in-app notification list with unread state and direct links to the relevant call. Send actionable alerts for missing links, lost authorization, failed joining and summary availability. Honor preferences for routine completion messages. Avoid duplicate alerts across retries.
 
-If approved live captions and a mobile delivery channel are available, let users enter name variants. On a likely match, send a discreet alert with an **Open Bridge** action. Deduplicate repeated caption fragments. A mention must never trigger a disconnect. Do not include private transcript text, passwords or raw meeting URLs in push previews.
+Let users enter name variants. The source is either approved live captions or a keyword model on the Shadow server that compares the meeting sound with these names only: it is off until the user enters a name, writes no transcript, and saves or sends no audio. On a likely match, send a discreet alert with an **Open Bridge** action. Deduplicate repeated caption fragments. A mention must never trigger a disconnect. Do not include private transcript text, passwords or raw meeting URLs in push previews.
 
 ## 10. Privacy, usability and record ownership
 

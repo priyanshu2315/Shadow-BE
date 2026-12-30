@@ -29,13 +29,90 @@ function provideSilentMicrophone(context, origin) {
   }, origin);
 }
 
+// Copies the sound of the other participants to `hear`, as samples from -1 to 1 in a rate of
+// `sampleRate`. Bridge plays it as before; the browser stays mute. Silence is left out.
+async function copySound(context, origin, { sampleRate, hear }) {
+  await context.exposeBinding("shadowHear", (_source, data) => {
+    if (typeof data !== "string" || data.length > 50_000) return;
+    const bytes = Buffer.from(data, "base64");
+    const samples = new Float32Array(Math.floor(bytes.length / 2));
+    for (let i = 0; i < samples.length; i += 1) samples[i] = bytes.readInt16LE(i * 2) / 32768;
+    hear(samples);
+  });
+  await context.addInitScript(({ origin, sampleRate }) => {
+    const Original = globalThis.RTCPeerConnection;
+    if (globalThis.location.origin !== origin || !Original) return;
+    const send = globalThis.shadowHear;
+    const known = new Set();
+    let mixer;
+
+    const createMixer = () => {
+      const audio = new globalThis.AudioContext({ sampleRate });
+      // Needs no extra script file, which the page could forbid.
+      const node = audio.createScriptProcessor(8192, 1, 1);
+      let quietBlocks = 0;
+      node.onaudioprocess = ({ inputBuffer }) => {
+        const input = inputBuffer.getChannelData(0);
+        const samples = new Int16Array(input.length);
+        let power = 0;
+        for (let i = 0; i < input.length; i += 1) {
+          power += input[i] ** 2;
+          samples[i] = Math.max(-1, Math.min(1, input[i])) * 32767;
+        }
+        quietBlocks = Math.sqrt(power / input.length) < 0.001 ? quietBlocks + 1 : 0;
+        // The end of a word is recognised only in the silence after it.
+        if (quietBlocks > 2) return;
+        let text = "";
+        for (const byte of new Uint8Array(samples.buffer)) text += String.fromCharCode(byte);
+        send(globalThis.btoa(text)).catch(() => {});
+      };
+      node.connect(audio.destination);
+      return { audio, node };
+    };
+
+    const listen = (track) => {
+      if (track.kind !== "audio" || known.has(track)) return;
+      known.add(track);
+      mixer ??= createMixer();
+      const stream = new globalThis.MediaStream([track]);
+      // Chromium delivers the sound of a call only while an element plays it.
+      const player = new globalThis.Audio();
+      player.muted = true;
+      player.srcObject = stream;
+      player.play().catch(() => {});
+      const source = mixer.audio.createMediaStreamSource(stream);
+      source.connect(mixer.node);
+      track.addEventListener("ended", () => {
+        source.disconnect();
+        player.srcObject = null;
+        known.delete(track);
+      });
+    };
+
+    globalThis.RTCPeerConnection = class RTCPeerConnection extends Original {
+      constructor(...settings) {
+        super(...settings);
+        this.addEventListener("track", ({ track }) => {
+          // A problem here must never disturb the call.
+          try {
+            listen(track);
+          } catch {
+            known.delete(track);
+          }
+        });
+      }
+    };
+  }, { origin, sampleRate });
+}
+
 // Opens a separate browser for one Bridge session, so users never share cookies and
-// closing it frees everything. The page gets no camera, no microphone and no sound.
-export async function openBrowser(origin, { agentToken, headless = true, allowPreviewTab = false, silentMicrophone = false } = {}) {
+// closing it frees everything. The page gets no camera, no microphone and no loudspeaker.
+// `sound`: { sampleRate, hear } receives what the others say.
+export async function openBrowser(origin, { agentToken, headless = true, allowPreviewTab = false, silentMicrophone = false, sound = null } = {}) {
   const browser = await chromium.launch({
     headless,
     channel: "chromium",
-    args: ["--mute-audio", "--deny-permission-prompts"],
+    args: ["--mute-audio", "--deny-permission-prompts", ...(sound ? ["--autoplay-policy=no-user-gesture-required"] : [])],
     // worker.js leaves the rooms first and then exits.
     handleSIGINT: false,
     handleSIGTERM: false,
@@ -57,6 +134,7 @@ export async function openBrowser(origin, { agentToken, headless = true, allowPr
     });
     await keepMediaOff(context, origin);
     if (silentMicrophone) await provideSilentMicrophone(context, origin);
+    if (sound) await copySound(context, origin, sound);
     context.setDefaultTimeout(10_000);
     const page = await context.newPage();
     context.on("page", async (popup) => {

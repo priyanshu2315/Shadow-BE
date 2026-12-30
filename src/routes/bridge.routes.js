@@ -16,6 +16,7 @@ bridgeRoutes.post(
   validate({ body: credentialsBody }),
   bridgeController.testConnection,
 );
+bridgeRoutes.post("/connection/check", limitCredentialChecks, bridgeController.checkSavedConnection);
 bridgeRoutes.put(
   "/connection",
   limitCredentialChecks,

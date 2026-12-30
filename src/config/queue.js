@@ -2,18 +2,19 @@ import { once } from "node:events";
 import { Queue } from "bullmq";
 import { env } from "./env.js";
 import { logger } from "./logger.js";
-import { createProducerConnection } from "./redis.js";
+import { producerConnection as connection } from "./redis.js";
 
 // Separate names, so a simulated and a live worker can share one Redis.
 export const QUEUE_NAME = env.BRIDGE_MODE === "live" ? "shadow-live" : "shadow";
 
-const connection = createProducerConnection("queue");
 export const queueConnected = () => connection.status === "ready";
 let opening;
 
 async function open() {
   const queue = new Queue(QUEUE_NAME, {
     connection,
+    // Nobody reads the event history of BullMQ, so it takes no space. The default is 10,000 events.
+    streams: { events: { maxLen: 10 } },
     defaultJobOptions: {
       attempts: 3,
       backoff: { type: "exponential", delay: 2000 },

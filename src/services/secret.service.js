@@ -58,6 +58,12 @@ export async function read(reference) {
   return store.read(id);
 }
 
+// The Bridge credentials of a connection, or null.
+export async function readCredentials({ secretRef }) {
+  const secret = secretRef && (await read(secretRef));
+  return secret ? JSON.parse(secret) : null;
+}
+
 export async function remove(reference) {
   const [store, id] = locate(reference);
   await store.remove(id);

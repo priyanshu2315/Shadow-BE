@@ -30,6 +30,30 @@ test("A01 wrong Bridge credentials are explained, correct ones connect, the pass
   assert.ok(!JSON.stringify(secrets).includes("bridge-demo"));
 });
 
+test("the saved connection can be checked again without entering the token", async () => {
+  const user = await createUser({ connected: false });
+  const check = (status) => user.api("POST", "/bridge/connection/check", undefined, status);
+  assert.equal((await check(404)).code, "BRIDGE_NOT_CONNECTED");
+
+  await user.api("PUT", "/bridge/connection", { agentToken: "bridge-agent-demo" });
+  const saved = await prisma.bridgeConnection.findFirst({ where: { userId: user.id } });
+  const working = await check();
+  assert.equal(working.status, "CONNECTED");
+  assert.ok(new Date(working.lastVerifiedAt) >= saved.lastVerifiedAt);
+  assert.ok(!JSON.stringify(working).includes("bridge-agent-demo"));
+
+  await user.simulate({ loginState: "EXPIRED" });
+  const expired = await check();
+  assert.deepEqual([expired.status, expired.reason, expired.lastVerifiedAt], ["NEEDS_ATTENTION", "LOGIN_EXPIRED", working.lastVerifiedAt]);
+  assert.deepEqual(await user.api("GET", "/bridge/connection"), expired);
+
+  // Works again, so nobody has to enter the token again.
+  await user.simulate({ loginState: "VALID" });
+  const repaired = await check();
+  assert.deepEqual([repaired.status, repaired.reason], ["CONNECTED", null]);
+  assert.equal((await prisma.bridgeConnection.findFirst({ where: { userId: user.id } })).secretRef, saved.secretRef);
+});
+
 test("agent connection verifies before saving, runs a call, and removes the secret on disconnect", async () => {
   const user = await createUser({ connected: false });
   const { testAgentToken: agentToken } = await user.api("GET", "/bridge/config");

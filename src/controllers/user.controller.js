@@ -7,6 +7,8 @@ export const toUserResponse = (user) => ({
   timezone: user.timezone,
   notifyOnCompletion: user.notifyOnCompletion,
   notifyOnFailure: user.notifyOnFailure,
+  mentionNames: user.mentionNames,
+  mentionEmail: user.mentionEmail,
   isEmailVerified: user.emailVerifiedAt !== null,
 });
 

@@ -7,6 +7,8 @@ const publicFields = {
   timezone: true,
   notifyOnCompletion: true,
   notifyOnFailure: true,
+  mentionNames: true,
+  mentionEmail: true,
   emailVerifiedAt: true,
   disabledAt: true,
   createdAt: true,

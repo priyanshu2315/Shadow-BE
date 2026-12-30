@@ -66,6 +66,6 @@ export const capabilities = Object.freeze({
   microphone: { available: false, reason: "A cloud assistant cannot use your computer's microphone." },
   camera: { available: false, reason: "A cloud assistant cannot use your computer's camera." },
   summary: { available: true, reason: null },
-  nameMentions: { available: false, reason: "No approved live caption source is connected." },
+  nameMentions: { available: false, reason: "Simulated calls have no sound." },
   mobileAlerts: { available: false, reason: "No approved mobile notification channel is connected." },
 });

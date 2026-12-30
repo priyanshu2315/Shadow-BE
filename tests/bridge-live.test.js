@@ -91,6 +91,20 @@ test("only accepts a dedicated agent token confirmed by the Bridge page", async 
   assert.equal(browsers.size, 0);
 });
 
+test("checks the saved token, and a temporary problem leaves the connection as it is", async () => {
+  const user = await createUser({ connected: false });
+  await user.api("PUT", "/bridge/connection", { agentToken: AGENT_TOKEN });
+  assert.equal((await user.api("POST", "/bridge/connection/check")).status, "CONNECTED");
+  site.hasStatus = false;
+  try {
+    assert.equal((await user.api("POST", "/bridge/connection/check", undefined, 503)).code, "BRIDGE_NOT_READY");
+  } finally {
+    site.hasStatus = true;
+  }
+  assert.equal((await user.api("GET", "/bridge/connection")).status, "CONNECTED");
+  assert.equal(browsers.size, 0);
+});
+
 test("joins as an assistant and leaves when the user says so", async () => {
   const started = await startCall();
   assert.equal(started.call.status, "IN_PROGRESS");

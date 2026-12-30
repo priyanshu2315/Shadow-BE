@@ -62,12 +62,21 @@ Run `npx playwright install chromium` once, then `npm run bridge:check`. This st
 
 The check expects sign-in on `https://bridge-beta.vayuz.com` in a single tab. If another sign-in site or a popup is required, confirm the approved login flow before continuing.
 
+## Name alerts
+
+Shadow can tell a user when somebody says their name in a live call: in the app, as a desktop alert and by email. The email needs `EMAIL_DRIVER=smtp`, and its link uses `FRONTEND_URL`. A small speech model on the server compares the meeting sound with the names from the user's settings. It writes no transcript, and no audio is saved or leaves the server.
+
+- Install the model once with `npm run mentions:install` (17.6 MB download, 5 MB on disk). The Docker image already contains it.
+- Try a name on your own recording (WAV, mono, 16 bit, 16,000 Hz): `npm run mentions:check -- recording.wav "Priyanshu"`.
+- The model knows English. If it misses a name, add a second spelling as it sounds in English. The rules are in [name-sounds.js](src/utils/name-sounds.js).
+- Make sure that your organization allows listening in its meetings before you use it.
+
 ## Hosted database and Redis
 
 - The app stops at startup if the database timezone is not UTC, because call times would be wrong.
 - If the provider offers a pooled and a direct URL, use the pooled one for `DATABASE_URL` and the direct one for `DIRECT_DATABASE_URL`.
 - "self-signed certificate" error: add `sslmode=require&uselibpqcompat=true` to the database URL.
-- Redis must keep its keys: set the eviction policy to `noeviction`. The worker polls all the time, so a plan billed per command can become expensive.
+- Redis must keep its keys: set the eviction policy to `noeviction`. Hosted plans count every command. An idle worker asks Redis about once every two minutes (`queueWaitMs` and `stalledJobsEveryMs` in [limits.js](src/config/limits.js)); its 15-second timer reads only PostgreSQL. When a free plan has used up its monthly commands, no calls are joined until the limit resets or `REDIS_URL` points to another server.
 
 ## How calls run
 

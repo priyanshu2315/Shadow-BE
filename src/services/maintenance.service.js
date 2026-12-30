@@ -1,4 +1,5 @@
 import { limits } from "../config/limits.js";
+import { queueConnected } from "../config/queue.js";
 import * as authTokenRepository from "../repositories/auth-token.repository.js";
 import * as callRepository from "../repositories/call.repository.js";
 import * as sessionRepository from "../repositories/session.repository.js";
@@ -15,7 +16,8 @@ const MAX_STEPS_PER_TICK = 500;
 // Runs every few seconds: looks up what is due in PostgreSQL and queues it at its exact time.
 // After an outage the next run finds everything that is still open.
 export async function planDueSteps() {
-  await workerHealthService.reportAlive();
+  // Without Redis nothing joins calls, so the worker does not count as working.
+  if (queueConnected()) await workerHealthService.reportAlive();
   const steps = await callRepository.listDueSteps({
     now: new Date(),
     windowMs: limits.planWindowMs,

@@ -13,6 +13,10 @@ export async function testConnection(req, res) {
   res.json({ data: { verified: true } });
 }
 
+export async function checkSavedConnection(req, res) {
+  res.json({ data: await bridgeConnectionService.checkSaved(req.user) });
+}
+
 export async function saveConnection(req, res) {
   res.json({ data: await bridgeConnectionService.save(req.user, req.validated.body) });
 }

@@ -79,7 +79,7 @@ Shadow tests the token **again 10 minutes before every meeting**. If it has expi
 Nobody clicks anything at 10:00. This is what happens instead:
 
 ```
- every 15 seconds   Redis wakes the worker
+ every 15 seconds   the worker wakes up by itself
                     worker asks: "What starts in the next 20 seconds?"
 
  09:59:45           worker finds the standup, 15 seconds left

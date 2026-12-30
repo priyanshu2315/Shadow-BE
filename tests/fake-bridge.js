@@ -1,6 +1,7 @@
 import { chromium } from "playwright";
 import jwt from "jsonwebtoken";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 // Synthetic tokens only. No real network requests, API keys or employee login.
 const key = randomBytes(32);
@@ -18,6 +19,24 @@ export function openFakeRoom(code, input = {}) {
   return room;
 }
 
+// Another participant who speaks: the sound arrives over a real WebRTC connection.
+const speak = async (file) => {
+  const audio = new globalThis.AudioContext();
+  const sound = await audio.decodeAudioData(await (await fetch("/sound/" + file)).arrayBuffer());
+  const player = new globalThis.AudioBufferSourceNode(audio, { buffer: sound });
+  const microphone = audio.createMediaStreamDestination();
+  player.connect(microphone);
+  const [other, own] = [new globalThis.RTCPeerConnection(), new globalThis.RTCPeerConnection()];
+  other.onicecandidate = ({ candidate }) => own.addIceCandidate(candidate);
+  own.onicecandidate = ({ candidate }) => other.addIceCandidate(candidate);
+  own.onconnectionstatechange = () => { if (own.connectionState === "connected") setTimeout(() => player.start(), 500); };
+  other.addTrack(microphone.stream.getTracks()[0], microphone.stream);
+  await other.setLocalDescription(await other.createOffer());
+  await own.setRemoteDescription(other.localDescription);
+  await own.setLocalDescription(await own.createAnswer());
+  await other.setRemoteDescription(own.localDescription);
+};
+
 const app = (code) => `
   <main></main>
   <script>
@@ -25,6 +44,8 @@ const app = (code) => `
     const root = document.querySelector("main");
     const token = localStorage.getItem("authToken");
     const code = ${JSON.stringify(code)};
+    const speak = ${speak};
+    let hasSpoken = false;
     const act = async (action) => { await fetch("/api/" + action + "/" + code, { method: "POST" }); };
     async function load() {
       const result = await fetch("/api/agent", { method: "POST", body: token });
@@ -46,6 +67,7 @@ const app = (code) => `
         const room = await (await fetch("/api/room/" + code)).json();
         if (direct && !hasMicrophone) room.state = "joined";
         if (direct) globalThis.CLIENT = { _joined: hasMicrophone && room.state === "joined" && !room.isUnconfirmed };
+        if (room.speech && room.state === "joined" && !hasSpoken) { hasSpoken = true; speak(room.speech); }
         if (JSON.stringify(room) === previous) return;
         previous = JSON.stringify(room);
         if (direct && room.state === "removed") { location.href = "/"; return; }
@@ -72,6 +94,7 @@ function answer(request) {
     if ([...url.searchParams.keys()].some((key) => key !== "roomId")) site.unexpectedUrls++;
     return { contentType: "text/html", body: app(url.searchParams.get("roomId")) };
   }
+  if (url.pathname.startsWith("/sound/")) return { body: readFileSync(`tests/sounds/${url.pathname.slice(7)}`) };
   if (action === "agent") return { status: request.postData() === AGENT_TOKEN ? 200 : 401, body: site.hasStatus ? "accepted" : "" };
   if (action === "room") return { json: room ?? { state: "not-found" } };
   if (action === "join") Object.assign(room, { joins: room.joins + 1, people: room.people + 1, state: room.afterJoin });

@@ -212,12 +212,17 @@ Our call takes the straight road: `SCHEDULED`, `JOINING`, `IN_PROGRESS`, `COMPLE
 
 | Job name | Runs | When |
 |---|---|---|
-| `tick` | [`runTick` · maintenance.worker.js:3](../src/workers/maintenance.worker.js#L3) | every 15 seconds |
-| `maintenance` | [`runMaintenance` · maintenance.worker.js:9](../src/workers/maintenance.worker.js#L9) | every 10 minutes |
 | `call-step` | [`runCallStep` · call.worker.js:3](../src/workers/call.worker.js#L3) | when a call needs something |
 | `auth-email` | [`sendAuthEmail` · auth-email.worker.js:3](../src/workers/auth-email.worker.js#L3) | when an email must be sent |
 | `summary` | [`generateSummary` · summary.worker.js:3](../src/workers/summary.worker.js#L3) | after a call (simulation only) |
 | `simulation` | [`runSimulationJob` · simulation.worker.js:3](../src/workers/simulation.worker.js#L3) | when the demo clock moves (simulation only) |
+
+Two more functions run on timers inside the worker. They are not Redis jobs, because a hosted Redis counts every command:
+
+| Timer | Runs | When |
+|---|---|---|
+| `tick` | [`runTick` · maintenance.worker.js:3](../src/workers/maintenance.worker.js#L3) | every 15 seconds |
+| `maintenance` | [`runMaintenance` · maintenance.worker.js:9](../src/workers/maintenance.worker.js#L9) | every 10 minutes |
 
 The worker can run 10 jobs at the same time ([limits.js:44](../src/config/limits.js#L44)).
 
@@ -1351,7 +1356,7 @@ Every named function in `server.js`, `worker.js` and `src`. The file name opens 
 | `getQueue` | [config/queue.js](../src/config/queue.js#L32) | 32 | Returns the queue, or fails at once |
 | `waitForQueue` | [config/queue.js](../src/config/queue.js#L42) | 42 | Waits for Redis (worker) |
 | `create` | [config/redis.js](../src/config/redis.js#L7) | 7 | Opens a Redis connection |
-| `createProducerConnection` | [config/redis.js](../src/config/redis.js#L24) | 24 | A connection that fails fast (API) |
+| `producerConnection` | [config/redis.js](../src/config/redis.js#L24) | 24 | A connection that fails fast (API) |
 | `createBlockingConnection` | [config/redis.js](../src/config/redis.js#L28) | 28 | A connection that waits (worker) |
 | `closeRedis` | [config/redis.js](../src/config/redis.js#L30) | 30 | Closes all connections |
 | `getSecretManager` | [config/secret-manager.js](../src/config/secret-manager.js#L6) | 6 | Loads Google's library only when needed |

@@ -12,3 +12,5 @@
 !scripts/check-live.js
 !scripts/worker-health.js
 !scripts/check-deployment.js
+!scripts/install-mentions.js
+!scripts/check-mentions.js

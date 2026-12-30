@@ -2,22 +2,19 @@ import { env } from "../config/env.js";
 import { limits } from "../config/limits.js";
 import * as bridgeConnectionRepository from "../repositories/bridge-connection.repository.js";
 import * as callRepository from "../repositories/call.repository.js";
+import * as userRepository from "../repositories/user.repository.js";
 import { bridge } from "./bridge.service.js";
 import * as outcome from "./call-outcome.service.js";
 import { runChange } from "./change.service.js";
 import * as clockService from "./clock.service.js";
 import * as meetingLinkService from "./meeting-link.service.js";
-import * as secretService from "./secret.service.js";
+import * as mentionEmailService from "./mention-email.service.js";
+import { readCredentials } from "./secret.service.js";
 
 // Runs the timed steps of a call. PostgreSQL is checked again at every step, so an
 // outdated, repeated or cancelled job changes nothing.
 
 const { ACTIVE, UPCOMING } = callRepository;
-
-const readCredentials = async (connection) => {
-  const secret = connection.secretRef && (await secretService.read(connection.secretRef));
-  return secret ? JSON.parse(secret) : null;
-};
 
 const flagConnection = (connection, reason, db) =>
   bridgeConnectionRepository.update(connection.id, { status: "NEEDS_ATTENTION", statusReason: reason }, db);
@@ -106,6 +103,7 @@ async function requestJoin(call, connection, now) {
   }
   const credentials = connection && (await readCredentials(connection));
   const enter = call.joinedAt ? bridge.reconnect : bridge.join;
+  const user = await userRepository.findById(call.userId);
   const result = credentials
     ? await enter({
         userId: call.userId,
@@ -114,6 +112,8 @@ async function requestJoin(call, connection, now) {
         meetingUrl: meetingLinkService.reveal(call.linkCiphertext),
         // A live session reports what happens later in the call.
         onEvent: (event) => handleBridgeEvent(call, event, event.at),
+        mentionNames: user?.mentionNames ?? [],
+        onMention: (now) => reportMention(call, now),
       })
     : { state: "FAILED", reason: "BRIDGE_NOT_CONNECTED" };
   try {
@@ -252,6 +252,17 @@ export function handleBridgeEvent(call, { event, reason, recoverOnAttempt = null
     }
     return true;
   });
+}
+
+// Only tells the user. A mention never changes the call, because a similar word can cause it.
+async function reportMention(call, now) {
+  const isReported = await runChange(call.userId, now, async (db, changes) => {
+    const current = await callRepository.findById(call.id, db);
+    if (current?.status !== "IN_PROGRESS") return false;
+    await outcome.notifyMention(current, now, changes);
+    return true;
+  });
+  if (isReported) await mentionEmailService.queueEmail(call.id);
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

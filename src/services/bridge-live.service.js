@@ -6,6 +6,7 @@ import { logger } from "../config/logger.js";
 import * as callRepository from "../repositories/call.repository.js";
 import { within } from "../utils/within.js";
 import * as bridgePage from "./bridge-page.service.js";
+import * as nameSpotter from "./name-spotter.service.js";
 
 // Joins real Bridge meetings with one browser per call. Each session belongs to the worker
 // that opened it. PostgreSQL decides whether a call may go on: every two seconds the worker
@@ -65,10 +66,41 @@ async function endSession(callId) {
   await closeBrowser(session);
 }
 
+// Listens for the names of the user, if there are any. A problem here never stops a call.
+async function listenForNames(session) {
+  if (!session.mentionNames.length || !nameSpotter.isAvailable()) return null;
+  try {
+    const spotter = await nameSpotter.createSpotter(session.mentionNames, () => {
+      const now = new Date();
+      if (session.isClosed || session.state !== "ADMITTED") return;
+      if (session.mentionedAt && now - session.mentionedAt < limits.mentionPauseMs) return;
+      session.mentionedAt = now;
+      session.onMention(now).catch((error) =>
+        logger.warn("A name alert was not saved", { callId: session.callId, errorName: error.name }),
+      );
+    });
+    if (!spotter) return null;
+    let hasFailed = false;
+    const hear = (samples) => {
+      if (session.isClosed || hasFailed) return;
+      try {
+        spotter.hear(samples);
+      } catch (error) {
+        hasFailed = true;
+        logger.warn("Name alerts stopped", { callId: session.callId, errorName: error.name });
+      }
+    };
+    return { sampleRate: nameSpotter.SAMPLE_RATE, hear };
+  } catch (error) {
+    logger.warn("Name alerts could not start", { callId: session.callId, errorName: error.name });
+    return null;
+  }
+}
+
 async function enter(session, credentials) {
   if (!bridgePage.isAgentToken(credentials.agentToken)) return { state: "FAILED", reason: "LOGIN_EXPIRED" };
   const opened = await openBrowser(env.BRIDGE_ORIGIN, {
-    agentToken: credentials.agentToken, silentMicrophone: bridgePage.entersOnOpen,
+    agentToken: credentials.agentToken, silentMicrophone: bridgePage.entersOnOpen, sound: await listenForNames(session),
   });
   Object.assign(session, opened);
   // The call may have ended while the browser was starting.
@@ -105,13 +137,17 @@ async function logEntry({ callId, state, page, identifier }) {
 
 // Possible answers: ADMITTED, WAITING, RETRY (temporary problem) or FAILED with a reason.
 // `onEvent` hears what happens afterwards and returns false when it does not fit yet.
-export async function join({ call, credentials, meetingUrl, onEvent }) {
+// `onMention` is called when somebody seems to say one of the `mentionNames`.
+export async function join({ call, credentials, meetingUrl, onEvent, mentionNames = [], onMention }) {
   if (!env.EXECUTION_ENABLED) return { state: "FAILED", reason: "EXECUTION_DISABLED" };
   await endSession(call.id);
   if (isStopping) return { state: "RETRY" };
   if (sessions.size >= env.BRIDGE_MAX_CALLS) return { state: "RETRY", reason: "WORKER_BUSY" };
 
-  const session = { callId: call.id, meetingUrl, onEvent, state: "JOINING", step: "open browser", savedAt: new Date() };
+  const session = {
+    callId: call.id, meetingUrl, onEvent, mentionNames, onMention,
+    state: "JOINING", step: "open browser", savedAt: new Date(),
+  };
   sessions.set(call.id, session);
   // The browser must also leave if Redis stops delivering scheduled end jobs.
   session.deadline = setTimeout(() => endSession(call.id), Math.max(0, call.endAt - Date.now()));
@@ -275,6 +311,8 @@ export const capabilities = Object.freeze({
   microphone: { available: false, reason: "A cloud assistant cannot use your computer's microphone." },
   camera: { available: false, reason: "A cloud assistant cannot use your computer's camera." },
   summary: { available: false, reason: "No approved source for meeting text is connected yet." },
-  nameMentions: { available: false, reason: "No approved live caption source is connected." },
+  nameMentions: nameSpotter.isAvailable()
+    ? { available: true, reason: null }
+    : { available: false, reason: "The speech model for name alerts is not installed on this server." },
   mobileAlerts: { available: false, reason: "No approved mobile notification channel is connected." },
 });

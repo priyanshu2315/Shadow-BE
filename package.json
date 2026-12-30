@@ -22,6 +22,8 @@
     "bridge:check-live": "node scripts/check-live.js",
     "deploy:check": "node scripts/check-deployment.js",
     "deploy:init": "node scripts/init-deployment.js",
+    "mentions:install": "node scripts/install-mentions.js",
+    "mentions:check": "node scripts/check-mentions.js",
     "lint": "eslint .",
     "test": "node scripts/run-tests.js"
   },
@@ -43,6 +45,7 @@
     "nodemailer": "^11.4.0",
     "pg": "^8.23.1",
     "playwright": "1.66.1",
+    "sherpa-onnx-node": "2.0.4",
     "socket.io": "^4.8.4",
     "zod": "^4.6.7"
   },
