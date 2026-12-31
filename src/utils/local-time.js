@@ -44,6 +44,10 @@ const WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "
 export const formatDate = (localDate) =>
   DateTime.fromISO(localDate, { zone: "utc", locale: "en-GB" }).toFormat("d LLLL yyyy");
 
+// "10:05 AM"
+export const formatClockTime = (instant, zone) =>
+  DateTime.fromJSDate(instant, { zone, locale: "en-US" }).toFormat("h:mm a");
+
 export function formatTimeRange({ localDate, startTime, endTime, timezone }) {
   const start = DateTime.fromISO(`${localDate}T${startTime}`, { zone: "utc", locale: "en-US" });
   const end = DateTime.fromISO(`${localDate}T${endTime}`, { zone: "utc", locale: "en-US" });

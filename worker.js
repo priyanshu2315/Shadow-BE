@@ -9,8 +9,8 @@ import { bridge } from "./src/services/bridge.service.js";
 import { checkDatabaseMode } from "./src/services/deployment.service.js";
 import { resumeSimulationJobs } from "./src/services/maintenance.service.js";
 import { sendAuthEmail } from "./src/workers/auth-email.worker.js";
+import { sendMentionEmail, sendResultEmail } from "./src/workers/call-email.worker.js";
 import { runCallStep } from "./src/workers/call.worker.js";
-import { sendMentionEmail } from "./src/workers/mention-email.worker.js";
 import { runMaintenance, runTick } from "./src/workers/maintenance.worker.js";
 import { runSimulationJob } from "./src/workers/simulation.worker.js";
 import { generateSummary } from "./src/workers/summary.worker.js";
@@ -22,6 +22,7 @@ const handlers = {
   "call-step": runCallStep,
   "auth-email": sendAuthEmail,
   "mention-email": sendMentionEmail,
+  "result-email": sendResultEmail,
   ...(env.BRIDGE_MODE === "simulation" && { summary: generateSummary, simulation: runSimulationJob }),
 };
 

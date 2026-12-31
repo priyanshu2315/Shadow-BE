@@ -174,7 +174,7 @@ Illustrative history for one schedule, displayed in IST
 | Applies to | User-facing states |
 |---|---|
 | Schedule | Scheduled, Paused, Finished, Cancelled |
-| Individual call | Needs link, Scheduled, Joining, Waiting for host, In progress, Reconnecting, Completed, Skipped, Failed, Cancelled |
+| Individual call | Needs link, Scheduled, Joining, Waiting for host, Joined, Reconnecting, Completed, Skipped, Failed, Cancelled |
 | Summary | Off, Pending, Generating, Ready, Unavailable, Failed |
 
 An active recurring schedule remains **Scheduled** while individual calls complete or fail. Show warnings such as **Reconnect Bridge** separately. A one-time schedule or finite series becomes **Finished** once all dates are terminal. Preserve the actual result of every call. Never turn a completed call into a failed call because summarization failed.
@@ -183,7 +183,7 @@ An active recurring schedule remains **Scheduled** while individual calls comple
 
 1. Before the start, verify that the occurrence is still enabled, its effective link is available and the Bridge connection is valid. Check again at execution to catch last-minute edits. Never enter the room early.
 2. At the scheduled start, use the authorized Bridge connection. Confirm the expected meeting and media settings before requesting entry. If the room or media state cannot be verified, stop and notify the user. Record **Waiting for host** separately from joining.
-3. Set **In progress** only on confirmed admission. Record the actual join time. Keep the dashboard current and recover state after the browser reconnects.
+3. Set **Joined** only on confirmed admission. Record the actual join time. Keep the dashboard current and recover state after the browser reconnects.
 4. On a genuine network interruption, retry only while the call is active and automation remains authorized. Record the gap. Avoid a second participant if the existing session is still connected.
 5. At end time, host termination or **Leave now**, close the session, record the outcome, and release media and browser resources. Stop retries. Start summary processing only when eligible.
 6. On worker startup or recovery, reconcile pending schedules with saved call records. An outdated job, duplicate delivery or second worker must never cause a duplicate join. Never replay expired calls.
@@ -222,7 +222,7 @@ Each summary shows the meeting name, date, time, timezone and link to the call. 
 
 Provide an in-app notification list with unread state and direct links to the relevant call. Send actionable alerts for missing links, lost authorization, failed joining and summary availability. Honor preferences for routine completion messages. Avoid duplicate alerts across retries.
 
-Let users enter name variants. The source is either approved live captions or a keyword model on the Shadow server that compares the meeting sound with these names only: it is off until the user enters a name, writes no transcript, and saves or sends no audio. On a likely match, send a discreet alert with an **Open Bridge** action. Deduplicate repeated caption fragments. A mention must never trigger a disconnect. Do not include private transcript text, passwords or raw meeting URLs in push previews.
+Let users enter name variants. The source is either approved live captions or a keyword model on the Shadow server that compares the meeting sound with these names only: it is off until the user enters a name, writes no transcript, and saves or sends no audio. On every likely match the assistant leaves the call without asking, sends an alert and an email, and joins again after the time chosen in the schedule (2 minutes unless changed). It does not come back when the call ends first or the user chose “Leave now”. A similar word can also make it leave. Do not include private transcript text, passwords or raw meeting URLs in push previews.
 
 ## 10. Privacy, usability and record ownership
 

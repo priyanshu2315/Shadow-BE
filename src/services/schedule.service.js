@@ -116,6 +116,7 @@ export async function toScheduleViews(userId, schedules) {
       summaryEnabled: schedule.summaryEnabled,
       notifyOnCompletion: schedule.notifyOnCompletion,
       notifyOnFailure: schedule.notifyOnFailure,
+      rejoinAfterSeconds: schedule.rejoinAfterSeconds,
       status: schedule.status,
       pauseReason: schedule.pauseReason,
       nextCall: nextCall ? toCallView(nextCall, now) : null,
@@ -159,6 +160,7 @@ export async function getDuplicate(user, id) {
     summaryEnabled: schedule.summaryEnabled,
     notifyOnCompletion: schedule.notifyOnCompletion,
     notifyOnFailure: schedule.notifyOnFailure,
+    rejoinAfterSeconds: schedule.rejoinAfterSeconds,
   };
 }
 
@@ -222,6 +224,7 @@ export async function create(user, input) {
         summaryEnabled: input.summaryEnabled,
         notifyOnCompletion: input.notifyOnCompletion ?? user.notifyOnCompletion,
         notifyOnFailure: input.notifyOnFailure ?? user.notifyOnFailure,
+        rejoinAfterSeconds: input.rejoinAfterSeconds,
         materializedThrough,
         effectiveFrom: dates[0].localDate,
         createdAt: now,

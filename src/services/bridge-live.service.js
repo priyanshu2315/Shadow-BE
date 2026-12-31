@@ -71,13 +71,13 @@ async function listenForNames(session) {
   if (!session.mentionNames.length || !nameSpotter.isAvailable()) return null;
   try {
     const spotter = await nameSpotter.createSpotter(session.mentionNames, () => {
-      const now = new Date();
-      if (session.isClosed || session.state !== "ADMITTED") return;
-      if (session.mentionedAt && now - session.mentionedAt < limits.mentionPauseMs) return;
-      session.mentionedAt = now;
-      session.onMention(now).catch((error) =>
-        logger.warn("A name alert was not saved", { callId: session.callId, errorName: error.name }),
-      );
+      if (session.isClosed || session.state !== "ADMITTED" || session.isReporting) return;
+      session.isReporting = true;
+      session
+        .onMention(new Date())
+        .catch((error) => logger.warn("A mention was not saved", { callId: session.callId, errorName: error.name }))
+        // It normally closes this session. If it could not, the next mention tries again.
+        .finally(() => { session.isReporting = false; });
     });
     if (!spotter) return null;
     let hasFailed = false;
@@ -137,7 +137,7 @@ async function logEntry({ callId, state, page, identifier }) {
 
 // Possible answers: ADMITTED, WAITING, RETRY (temporary problem) or FAILED with a reason.
 // `onEvent` hears what happens afterwards and returns false when it does not fit yet.
-// `onMention` is called when somebody seems to say one of the `mentionNames`.
+// `onMention` is called when somebody seems to say one of the `mentionNames`. It leaves the call.
 export async function join({ call, credentials, meetingUrl, onEvent, mentionNames = [], onMention }) {
   if (!env.EXECUTION_ENABLED) return { state: "FAILED", reason: "EXECUTION_DISABLED" };
   await endSession(call.id);

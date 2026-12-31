@@ -128,6 +128,7 @@ The worker reads the Bridge page every 2 seconds and reacts:
 | The host refuses or removes it | Leaves and does **not** come back. A person decided this. |
 | The page is unclear for 10 seconds | Counts it as a lost connection: closes the browser and tries again after 30 seconds |
 | The second try is also needed | Waits 60 seconds and tries one last time. Then it gives up and tells you. |
+| Somebody says your name | Leaves, emails you and comes back after the time you chose (2 minutes unless you change it). This happens every time |
 | You click "Leave now" in Shadow | Leaves within about 2 seconds |
 | The planned end is reached (10:30) | Leaves, even if other people are still talking |
 

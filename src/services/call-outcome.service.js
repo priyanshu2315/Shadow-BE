@@ -1,7 +1,7 @@
 import * as callRepository from "../repositories/call.repository.js";
 import * as scheduleRepository from "../repositories/schedule.repository.js";
 import { limits } from "../config/limits.js";
-import { formatDate, formatTimeRange } from "../utils/local-time.js";
+import { formatClockTime, formatDate, formatTimeRange } from "../utils/local-time.js";
 import { bridge } from "./bridge.service.js";
 import { reasonLabel } from "./call-view.service.js";
 
@@ -37,23 +37,31 @@ export const notifyLinkNeeded = (call, changes) =>
   });
 
 // Says nothing about what was said, because alerts can be visible to others.
-export const notifyMention = (call, now, changes) =>
+export const notifyMention = (call, now, rejoinAt, changes) =>
   changes.notify({
     type: "NAME_MENTIONED",
-    title: "Somebody may have said your name",
-    body: `In “${call.meetingName}”. Join the meeting if you are needed.`,
+    title: "Somebody said your name, Shadow left",
+    body: `Join “${call.meetingName}” if you are needed. ${
+      rejoinAt ? `Shadow joins again at ${formatClockTime(rejoinAt, call.timezone)}.` : "It ends before Shadow would join again."
+    }`,
     action: "JOIN_CALL",
     callId: call.id,
     scheduleId: call.scheduleId,
     dedupeKey: `mention:${call.id}:${now.getTime()}`,
   });
 
-async function notifyResult(call, schedule, changes) {
+// Tells the user in Shadow and by email.
+async function reportResult(call, schedule, changes) {
+  const isWanted =
+    call.status === "COMPLETED"
+      ? schedule.notifyOnCompletion
+      : schedule.notifyOnFailure || call.reason === "MISSING_LINK" || isBridgeProblem(call.reason);
+  if (!isWanted) return;
+  changes.emailResult(call.id);
   if (isBridgeProblem(call.reason)) return notifyBridgeProblem(call, call.reason, changes);
 
   const base = { callId: call.id, scheduleId: call.scheduleId, action: "VIEW_CALL", dedupeKey: `result:${call.id}` };
   if (call.status === "COMPLETED") {
-    if (!schedule.notifyOnCompletion) return;
     return changes.notify({
       ...base,
       type: "CALL_COMPLETED",
@@ -61,8 +69,6 @@ async function notifyResult(call, schedule, changes) {
       body: `“${call.meetingName}” on ${when(call)}: ${reasonLabel(call.reason)}.`,
     });
   }
-  const needsLink = call.reason === "MISSING_LINK";
-  if (!schedule.notifyOnFailure && !needsLink) return;
   return changes.notify({
     ...base,
     type: call.status === "FAILED" ? "CALL_FAILED" : "CALL_SKIPPED",
@@ -95,7 +101,7 @@ export async function closeUnheld(call, { status, reason, silent = false }, chan
     db,
   );
   changes.call(closed);
-  if (!silent) await notifyResult(closed, call.schedule, changes);
+  if (!silent) await reportResult(closed, call.schedule, changes);
   await finishScheduleIfDone(call.scheduleId, changes, db);
   return closed;
 }
@@ -138,7 +144,7 @@ export async function closeAttempt(call, { status, reason, now, silent = false }
     db,
   );
   changes.call(closed);
-  if (!silent) await notifyResult(closed, call.schedule, changes);
+  if (!silent) await reportResult(closed, call.schedule, changes);
   await finishScheduleIfDone(call.scheduleId, changes, db);
   return closed;
 }

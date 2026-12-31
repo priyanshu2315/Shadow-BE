@@ -4,11 +4,12 @@ import * as bridgeConnectionRepository from "../repositories/bridge-connection.r
 import * as callRepository from "../repositories/call.repository.js";
 import * as userRepository from "../repositories/user.repository.js";
 import { bridge } from "./bridge.service.js";
+import * as callEmailService from "./call-email.service.js";
 import * as outcome from "./call-outcome.service.js";
+import { rejoinTime } from "./call-view.service.js";
 import { runChange } from "./change.service.js";
 import * as clockService from "./clock.service.js";
 import * as meetingLinkService from "./meeting-link.service.js";
-import * as mentionEmailService from "./mention-email.service.js";
 import { readCredentials } from "./secret.service.js";
 
 // Runs the timed steps of a call. PostgreSQL is checked again at every step, so an
@@ -113,7 +114,7 @@ async function requestJoin(call, connection, now) {
         // A live session reports what happens later in the call.
         onEvent: (event) => handleBridgeEvent(call, event, event.at),
         mentionNames: user?.mentionNames ?? [],
-        onMention: (now) => reportMention(call, now),
+        onMention: (now) => leaveAfterMention(call, now),
       })
     : { state: "FAILED", reason: "BRIDGE_NOT_CONNECTED" };
   try {
@@ -128,10 +129,18 @@ async function requestJoin(call, connection, now) {
 async function retry({ id, userId }, now) {
   const claimed = await runChange(userId, now, async (db, changes) => {
     const call = await callRepository.findById(id, db);
-    if (!call || call.status !== "RECONNECTING" || !call.nextRetryAt || call.nextRetryAt > now) return null;
+    if (!call || call.status !== "RECONNECTING" || !call.nextRetryAt || call.nextRetryAt > now || call.endAt <= now) return null;
+    // Coming back after a mention is planned, so it does not count as a retry.
+    const isPlanned = call.reason === "NAME_MENTIONED";
     const updated = await callRepository.update(
       id,
-      { retryCount: { increment: 1 }, reconnectAttempts: { increment: 1 }, nextRetryAt: null },
+      {
+        nextRetryAt: null,
+        reason: null,
+        ...(isPlanned
+          ? { status: "JOINING" }
+          : { retryCount: { increment: 1 }, reconnectAttempts: { increment: 1 } }),
+      },
       db,
     );
     changes.call(updated);
@@ -254,15 +263,27 @@ export function handleBridgeEvent(call, { event, reason, recoverOnAttempt = null
   });
 }
 
-// Only tells the user. A mention never changes the call, because a similar word can cause it.
-async function reportMention(call, now) {
-  const isReported = await runChange(call.userId, now, async (db, changes) => {
-    const current = await callRepository.findById(call.id, db);
-    if (current?.status !== "IN_PROGRESS") return false;
-    await outcome.notifyMention(current, now, changes);
-    return true;
+// Somebody said the name of the user: Shadow leaves, tells the user and joins again later. This
+// happens every time. Returns false when the call was not running.
+async function leaveAfterMention(call, now) {
+  const left = await runChange(call.userId, now, async (db, changes) => {
+    const current = await callRepository.findWithSchedule(call.id, db);
+    if (current?.status !== "IN_PROGRESS") return null;
+    await bridge.leave({ call: current });
+    await callRepository.closeConnections(current.id, now, db);
+    const nextRetryAt = new Date(now.getTime() + current.schedule.rejoinAfterSeconds * 1000);
+    const updated = await callRepository.update(
+      current.id,
+      { status: "RECONNECTING", reason: "NAME_MENTIONED", retryCount: 0, nextRetryAt },
+      db,
+    );
+    changes.call(updated);
+    await outcome.notifyMention(updated, now, rejoinTime(updated), changes);
+    return updated;
   });
-  if (isReported) await mentionEmailService.queueEmail(call.id);
+  if (!left) return false;
+  await callEmailService.queueMention(left.id, rejoinTime(left));
+  return true;
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

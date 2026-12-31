@@ -537,7 +537,7 @@ every 15 s
 | `LINK_REMINDER` | 24 hours before the start | `NEEDS_LINK`, not reminded yet |
 | `PRECHECK` | 10 minutes before the start | `SCHEDULED`, not checked yet |
 | `START` | at the start | `SCHEDULED` or `NEEDS_LINK` |
-| `RETRY` | at `nextRetryAt` | `RECONNECTING` |
+| `RETRY` | at `nextRetryAt`: after a lost connection, or when Shadow comes back after a mention | `RECONNECTING` |
 | `END` | at the end | joining, waiting, running or reconnecting |
 
 #### The functions in order

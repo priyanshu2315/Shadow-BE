@@ -6,7 +6,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import sherpa from "sherpa-onnx-node";
 import { mailer } from "../src/config/mailer.js";
 import { runStep } from "../src/services/call-execution.service.js";
-import { sendEmail } from "../src/services/mention-email.service.js";
+import { sendMention, sendResult } from "../src/services/call-email.service.js";
+import { closeAttempt, closeByUser, closeUnheld } from "../src/services/call-outcome.service.js";
 import { createSpotter, isAvailable, SAMPLE_RATE } from "../src/services/name-spotter.service.js";
 import { soundsLike } from "../src/utils/name-sounds.js";
 import { splitIntoPieces } from "../src/utils/word-pieces.js";
@@ -72,7 +73,7 @@ test("names are saved for the user and unsuitable ones are refused", async () =>
   assert.deepEqual((await user.api("PATCH", "/users/me", { mentionNames: [] })).mentionNames, []);
 });
 
-async function joinCall(mentionNames, speech) {
+async function joinCall(mentionNames, speech, settings) {
   const code = `room-${randomUUID().slice(0, 8)}`;
   const room = openFakeRoom(code, { speech });
   const user = await createUser({ connected: false });
@@ -80,7 +81,7 @@ async function joinCall(mentionNames, speech) {
   await user.api("PATCH", "/users/me", { mentionNames });
   await user.api("PUT", "/bridge/connection", { agentToken: AGENT_TOKEN });
   const tomorrow = new Date(Date.now() + 36 * 60 * MINUTE).toISOString().slice(0, 10);
-  const schedule = await user.create({ startDate: tomorrow, meetingUrl: `https://bridge.example.com/room?roomId=${code}` });
+  const schedule = await user.create({ startDate: tomorrow, meetingUrl: `https://bridge.example.com/room?roomId=${code}`, ...settings });
   const { id } = schedule.nextCall;
   const now = new Date();
   await prisma.call.update({ where: { id }, data: { startAt: now, endAt: new Date(now.getTime() + 30 * MINUTE) } });
@@ -95,35 +96,127 @@ const leave = async ({ user, id, room }) => {
 };
 const mentions = async (user) => (await user.notifications()).filter(({ type }) => type === "NAME_MENTIONED");
 
-test("somebody says the name in a live call: one alert, and the call goes on", { skip }, async () => {
-  const started = await joinCall(["Priyanshu"], "priyanshu.wav");
-  const [alert] = await until(async () => {
-    const found = await mentions(started.user);
-    return found.length > 0 && found;
-  }, "the alert");
-  assert.deepEqual([alert.action, alert.callId], ["JOIN_CALL", started.id]);
-  assert.ok(!JSON.stringify(alert).includes("bridge.example.com"));
-  assert.equal((await prisma.call.findUnique({ where: { id: started.id } })).status, "IN_PROGRESS");
-  assert.equal((await mentions(started.user)).length, 1);
+const callOf = (id) => prisma.call.findUnique({ where: { id } });
 
+test("every mention: Shadow leaves, tells the user and joins again after the chosen time", { skip }, async () => {
+  const started = await joinCall(["Priyanshu"], "priyanshu.wav", { rejoinAfterSeconds: 95 });
+  const { id, room, user } = started;
   const send = mock.method(mailer, "sendMail", async () => {});
   try {
-    await sendEmail(started.id);
+    for (const round of [1, 2, 3]) {
+      const away = await until(async () => {
+        const call = await callOf(id);
+        return call.status === "RECONNECTING" && call;
+      }, `Shadow leaves, round ${round}`);
+      assert.equal(away.reason, "NAME_MENTIONED");
+      await until(() => room.people === 0 && browsers.size === 0, "the room is empty");
+      const connections = await prisma.callConnection.findMany({ where: { callId: id }, orderBy: { connectedAt: "asc" } });
+      assert.equal(connections.length, round);
+      assert.equal(away.nextRetryAt - connections.at(-1).disconnectedAt, 95_000);
+
+      const alerts = await mentions(user);
+      assert.equal(alerts.length, round);
+      assert.deepEqual([alerts[0].action, alerts[0].callId], ["JOIN_CALL", id]);
+      assert.ok(!JSON.stringify(alerts).includes("bridge.example.com"));
+      const view = await user.api("GET", `/calls/${id}`);
+      assert.equal(Date.parse(view.rejoinAt), away.nextRetryAt.getTime());
+      assert.ok(view.allowedActions.includes("LEAVE"));
+
+      await sendMention({ callId: id, rejoinAt: view.rejoinAt });
+      assert.equal(send.mock.callCount(), round);
+      if (round === 3) break;
+      // Too early: nothing happens.
+      await runStep({ callId: id, type: "RETRY" }, new Date(away.nextRetryAt - 1000));
+      assert.equal((await callOf(id)).status, "RECONNECTING");
+      await runStep({ callId: id, type: "RETRY" }, away.nextRetryAt);
+      const back = await callOf(id);
+      // It may have heard the name again already.
+      assert.equal(back.retryCount, 0);
+      assert.equal(back.reconnectAttempts, 0);
+    }
     const [email] = send.mock.calls[0].arguments;
-    assert.equal(email.to, started.user.email);
-    assert.match(email.text, new RegExp(`/calls/${started.id}`));
+    assert.equal(email.to, user.email);
+    assert.match(email.text, new RegExp(`joins again at .+/calls/${id}`, "s"));
     assert.ok(!JSON.stringify(email).includes("bridge.example.com"));
 
-    await started.user.api("PATCH", "/users/me", { mentionEmail: false });
-    await sendEmail(started.id);
-    await started.user.api("PATCH", "/users/me", { mentionEmail: true });
-    await leave(started);
-    // Too late: the call is over.
-    await sendEmail(started.id);
-    assert.equal(send.mock.callCount(), 1);
+    await user.api("PATCH", "/users/me", { mentionEmail: false });
+    await sendMention({ callId: id, rejoinAt: null });
+    await user.api("PATCH", "/users/me", { mentionEmail: true });
+    // "Leave now" while Shadow is away: it does not come back, and this ending sends no email.
+    const { nextRetryAt } = await callOf(id);
+    await user.api("POST", `/calls/${id}/leave`);
+    await runStep({ callId: id, type: "RETRY" }, nextRetryAt);
+    assert.deepEqual([(await callOf(id)).status, browsers.size], ["COMPLETED", 0]);
+    await sendMention({ callId: id, rejoinAt: null });
+    assert.equal(send.mock.callCount(), 3);
   } finally {
     send.mock.restore();
   }
+});
+
+test("the call ends while Shadow is away: completed, never joined again, and one email", { skip }, async () => {
+  const { id, room, user } = await joinCall(["Priyanshu"], "priyanshu.wav", { rejoinAfterSeconds: 7200 });
+  const away = await until(async () => {
+    const call = await callOf(id);
+    return call.status === "RECONNECTING" && call;
+  }, "Shadow leaves");
+  assert.equal((await user.api("GET", `/calls/${id}`)).rejoinAt, null);
+  assert.match((await mentions(user))[0].body, /ends before/);
+  await until(() => room.people === 0 && browsers.size === 0, "the room is empty");
+  await runStep({ callId: id, type: "RETRY" }, away.nextRetryAt);
+  assert.equal((await callOf(id)).status, "RECONNECTING");
+  await runStep({ callId: id, type: "END" }, away.endAt);
+  const over = await callOf(id);
+  assert.deepEqual([over.status, over.reason], ["COMPLETED", "SCHEDULED_END"]);
+  assert.ok(over.leftAt < away.endAt);
+
+  const send = mock.method(mailer, "sendMail", async () => {});
+  try {
+    await sendResult({ callId: id });
+    const [email] = send.mock.calls[0].arguments;
+    assert.equal(email.to, user.email);
+    assert.match(email.subject, /^Call over/);
+    assert.match(email.text, /Reached the scheduled end.+joined at .+left at .+connected for/s);
+    assert.ok(!JSON.stringify(email).includes("bridge.example.com"));
+  } finally {
+    send.mock.restore();
+  }
+});
+
+test("the end of a call is emailed as the switches of the schedule say", async () => {
+  const user = await createUser({ connected: false });
+  const queued = [];
+  const changes = { call() {}, schedule() {}, summarize() {}, notify: async () => {}, emailResult: (id) => queued.push(id) };
+  await user.api("PUT", "/bridge/connection", { agentToken: AGENT_TOKEN });
+  const close = async (settings, result, close = closeAttempt) => {
+    const { nextCall } = await user.create({ startDate: `2027-02-${10 + (day += 1)}`, meetingUrl: "https://bridge.example.com/room?roomId=abc", ...settings });
+    const call = await prisma.call.findUnique({ where: { id: nextCall.id }, include: { schedule: true } });
+    await close(call, { now: new Date(), ...result }, changes);
+    return queued.splice(0).length;
+  };
+  let day = 0;
+  const on = { notifyOnCompletion: true, notifyOnFailure: true };
+  const off = { notifyOnCompletion: false, notifyOnFailure: false };
+  const done = { status: "COMPLETED", reason: "HOST_ENDED" };
+  const failed = { status: "FAILED", reason: "CONNECTION_LOST" };
+  const skipped = { status: "SKIPPED", reason: "START_MISSED" };
+  assert.deepEqual([await close(on, done), await close(on, failed), await close(on, skipped, closeUnheld)], [1, 1, 1]);
+  assert.deepEqual([await close(off, done), await close(off, failed), await close(off, skipped, closeUnheld)], [0, 0, 0]);
+  // Only the user can fix these, so they are always reported.
+  assert.equal(await close(off, { status: "FAILED", reason: "LOGIN_EXPIRED" }), 1);
+  assert.equal(await close(on, { reason: "USER_LEFT" }, closeByUser), 0);
+});
+
+test("the time until Shadow joins again is saved with the schedule", async () => {
+  const user = await createUser({ connected: false });
+  await user.api("PUT", "/bridge/connection", { agentToken: AGENT_TOKEN });
+  const input = { startDate: "2027-03-01", meetingUrl: "https://bridge.example.com/room?roomId=abc" };
+  for (const wrong of [0, 9, 7201, 30.5, "60"]) await user.create({ ...input, rejoinAfterSeconds: wrong }, 400);
+  const schedule = await user.create(input);
+  assert.equal(schedule.rejoinAfterSeconds, 120);
+  const changed = await user.api("PATCH", `/schedules/${schedule.id}`, { rejoinAfterSeconds: 75 });
+  assert.equal(changed.rejoinAfterSeconds, 75);
+  assert.equal((await user.api("GET", `/schedules/${schedule.id}/duplicate`)).rejoinAfterSeconds, 75);
 });
 
 test("without names Shadow does not listen", { skip }, async () => {

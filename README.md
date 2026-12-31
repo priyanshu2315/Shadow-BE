@@ -64,7 +64,7 @@ The check expects sign-in on `https://bridge-beta.vayuz.com` in a single tab. If
 
 ## Name alerts
 
-Shadow can tell a user when somebody says their name in a live call: in the app, as a desktop alert and by email. The email needs `EMAIL_DRIVER=smtp`, and its link uses `FRONTEND_URL`. A small speech model on the server compares the meeting sound with the names from the user's settings. It writes no transcript, and no audio is saved or leaves the server.
+When somebody says the name of a user in a live call, Shadow leaves the call, tells the user in the app, as a desktop alert and by email, and joins again after the time set in the schedule. It also emails the result when a call is over. The emails need `EMAIL_DRIVER=smtp`, and their links use `FRONTEND_URL`. A small speech model on the server compares the meeting sound with the names from the user's settings. It writes no transcript, and no audio is saved or leaves the server.
 
 - Install the model once with `npm run mentions:install` (17.6 MB download, 5 MB on disk). The Docker image already contains it.
 - Try a name on your own recording (WAV, mono, 16 bit, 16,000 Hz): `npm run mentions:check -- recording.wav "Priyanshu"`.

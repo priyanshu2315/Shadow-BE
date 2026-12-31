@@ -6,6 +6,7 @@ const REASONS = {
   SCHEDULED_END: "Reached the scheduled end",
   HOST_ENDED: "Host ended",
   USER_LEFT: "You ended the session",
+  NAME_MENTIONED: "Left because somebody said your name",
   REMOVED_BY_HOST: "Removed by host",
   ADMISSION_DENIED: "Admission denied",
   NEVER_ADMITTED: "Never admitted",
@@ -40,6 +41,10 @@ const REASONS = {
 };
 
 export const reasonLabel = (code) => (code ? (REASONS[code] ?? code) : null);
+
+// Shadow is out of a running call because of a mention. It is back at `nextRetryAt`, unless the call ends first.
+export const rejoinTime = (call) =>
+  call.status === "RECONNECTING" && call.reason === "NAME_MENTIONED" && call.nextRetryAt < call.endAt ? call.nextRetryAt : null;
 
 export const isEditable = (call, now) =>
   call.startAt > now &&
@@ -76,6 +81,7 @@ export const toCallView = (call, now) => ({
   microphone: call.microphone,
   camera: call.camera,
   joinedAt: call.joinedAt,
+  rejoinAt: rejoinTime(call),
   leftAt: call.leftAt,
   connectedSeconds: call.connectedSeconds,
   reconnectAttempts: call.reconnectAttempts,

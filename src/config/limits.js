@@ -31,8 +31,8 @@ export const limits = Object.freeze({
   // ... before another worker may take the call over.
   sessionLostMs: 60 * SECOND,
   credentialChecksPerWindow: 10,
-  // One conversation about the user causes one alert.
-  mentionPauseMs: 2 * MINUTE,
+  // After a mention Shadow leaves and joins again. The old browser needs up to 9 seconds to leave.
+  rejoinSeconds: { min: 10, max: 7200, default: 120 },
 
   // Summaries
   staleSummaryMs: 10 * MINUTE,

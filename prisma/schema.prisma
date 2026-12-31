@@ -147,6 +147,8 @@ model Schedule {
   summaryEnabled      Boolean        @default(false)
   notifyOnCompletion  Boolean
   notifyOnFailure     Boolean
+  // How long Shadow stays away after it heard the name of the user and left the call.
+  rejoinAfterSeconds  Int            @default(120)
   status              ScheduleStatus @default(SCHEDULED)
   pauseReason         String?
   // Calls exist as rows up to and including this local date.

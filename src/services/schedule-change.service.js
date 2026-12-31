@@ -235,6 +235,7 @@ export async function update(user, id, input) {
         summaryEnabled: next.summaryEnabled,
         notifyOnCompletion: next.notifyOnCompletion,
         notifyOnFailure: next.notifyOnFailure,
+        rejoinAfterSeconds: next.rejoinAfterSeconds,
         effectiveFrom: plan.firstDate,
         materializedThrough: plan.through,
       },
