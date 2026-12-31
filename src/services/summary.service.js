@@ -10,7 +10,7 @@ import { AppError } from "../utils/app-error.js";
 import { formatDate } from "../utils/local-time.js";
 import * as accessService from "./access.service.js";
 import { bridge } from "./bridge.service.js";
-import { reasonLabel } from "./call-view.service.js";
+import { canCreateSummary, reasonLabel } from "./call-view.service.js";
 import * as clockService from "./clock.service.js";
 import * as queueService from "./queue.service.js";
 import * as realtimeService from "./realtime.service.js";
@@ -58,16 +58,35 @@ export async function get(user, callId) {
   };
 }
 
+async function start(user, callId) {
+  // If the queue is down, the worker finds the pending summary when it recovers.
+  await queueService.enqueue("summary", { callId });
+  realtimeService.publish(user.id, "summary.updated", { callId, status: "PENDING" });
+  return { callId, status: "PENDING" };
+}
+
 // Never joins the meeting again; it only repeats the text processing.
 export async function retry(user, callId) {
   await getOwnedCall(user, callId);
   if (!(await callRepository.setSummaryStatus(callId, "FAILED", "PENDING"))) {
     throw new AppError(409, "Only a failed summary can be tried again.", "SUMMARY_NOT_FAILED");
   }
-  // If the queue is down, the worker finds the pending summary when it recovers.
-  await queueService.enqueue("summary", { callId });
-  realtimeService.publish(user.id, "summary.updated", { callId, status: "PENDING" });
-  return { callId, status: "PENDING" };
+  return start(user, callId);
+}
+
+// For a call that ended without a summary: uses the text that was saved during the call.
+export async function create(user, callId) {
+  const call = await getOwnedCall(user, callId);
+  const { available, reason } = bridge.capabilities.summary;
+  if (!available) throw new AppError(422, reason, "SUMMARY_UNAVAILABLE");
+  if (!canCreateSummary(call)) throw new AppError(409, "This call cannot get a summary now.", "SUMMARY_NOT_POSSIBLE");
+  if (!(await transcriptRepository.exists(callId))) {
+    throw new AppError(409, "There is no text of this call.", "NO_TEXT");
+  }
+  if (!(await callRepository.setSummaryStatus(callId, call.summaryStatus, "PENDING"))) {
+    throw new AppError(409, "This call cannot get a summary now.", "SUMMARY_NOT_POSSIBLE");
+  }
+  return start(user, callId);
 }
 
 export async function remove(user, callId) {

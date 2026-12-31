@@ -11,5 +11,6 @@ const withCallId = validate({ params: callParams });
 summaryRoutes.use(requireAuth);
 summaryRoutes.get("/", validate({ query: listQuery }), summaryController.list);
 summaryRoutes.get("/:callId", withCallId, summaryController.get);
+summaryRoutes.post("/:callId", withCallId, summaryController.create);
 summaryRoutes.post("/:callId/retry", withCallId, summaryController.retry);
 summaryRoutes.delete("/:callId", withCallId, summaryController.remove);

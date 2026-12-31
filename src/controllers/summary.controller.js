@@ -8,6 +8,10 @@ export async function get(req, res) {
   res.json({ data: await summaryService.get(req.user, req.validated.params.callId) });
 }
 
+export async function create(req, res) {
+  res.status(202).json({ data: await summaryService.create(req.user, req.validated.params.callId) });
+}
+
 export async function retry(req, res) {
   res.status(202).json({ data: await summaryService.retry(req.user, req.validated.params.callId) });
 }

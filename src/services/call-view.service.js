@@ -34,7 +34,7 @@ const REASONS = {
   SCHEDULE_CONFLICT: "Overlaps with another call",
   NOT_ADMITTED: "The call was never joined",
   CALL_NOT_HELD: "The call did not take place",
-  NO_CAPTIONS: "No text of the call was available",
+  NO_CAPTIONS: "The speech model or the Groq API key was missing on the server",
   INSUFFICIENT_CONTENT: "Too little content to summarise",
   PROCESSING_FAILED: "The summary could not be created",
   AI_LIMIT_REACHED: "The limit of the AI service is reached. Try again later",
@@ -59,6 +59,12 @@ export const isEditable = (call, now) =>
   call.startAt > now &&
   (UPCOMING.includes(call.status) || (call.status === "SKIPPED" && call.reason === "NONEXISTENT_TIME"));
 
+// A summary can also be asked for after the call. Whether there is text to use is checked then.
+export const canCreateSummary = (call) =>
+  ["COMPLETED", "FAILED"].includes(call.status) &&
+  call.connectedSeconds > 0 &&
+  (call.summaryStatus === "OFF" || (call.summaryStatus === "UNAVAILABLE" && call.summaryReason !== "INSUFFICIENT_CONTENT"));
+
 function allowedActions(call, now) {
   const actions = [];
   if (isEditable(call, now)) actions.push("EDIT");
@@ -67,6 +73,7 @@ function allowedActions(call, now) {
   if (!ACTIVE.includes(call.status) && !UPCOMING.includes(call.status) && call.startAt <= now) actions.push("DELETE");
   if (call.summaryStatus === "READY") actions.push("VIEW_SUMMARY");
   if (call.summaryStatus === "FAILED") actions.push("RETRY_SUMMARY");
+  if (canCreateSummary(call)) actions.push("CREATE_SUMMARY");
   return actions;
 }
 

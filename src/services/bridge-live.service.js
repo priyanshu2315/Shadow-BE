@@ -374,7 +374,7 @@ export const capabilities = Object.freeze({
   summary: !transcriber.isAvailable()
     ? { available: false, reason: "The speech model for the call text is not installed on this server." }
     : !groq.isConfigured
-      ? { available: false, reason: "No AI service is connected yet. The full text of a call is on its page." }
+      ? { available: false, reason: "This server has no Groq API key yet. Set GROQ_API_KEY for the API and the worker, then recreate both." }
       : { available: true, reason: null },
   transcript: transcriber.isAvailable()
     ? { available: true, reason: null }

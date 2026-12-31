@@ -133,6 +133,24 @@ test("the text becomes a summary that its owner can read", async () => {
   assert.deepEqual(summary.content.actionItems[1], { text: "Write notes", owner: "Unassigned", dueDate: "No deadline stated" });
 });
 
+test("a call that ended without a summary can still get one from its text", async () => {
+  const { user, id } = await createEndedCall(SENTENCES, { summaryEnabled: false, summaryStatus: "OFF", connectedSeconds: 135 });
+  assert.ok((await user.api("GET", `/calls/${id}`)).allowedActions.includes("CREATE_SUMMARY"));
+  const stranger = await createUser({ connected: false });
+  await stranger.api("POST", `/summaries/${id}`, undefined, 404);
+  if (!isAvailable()) return;
+
+  assert.equal((await user.api("POST", `/summaries/${id}`, undefined, 202)).status, "PENDING");
+  await user.api("POST", `/summaries/${id}`, undefined, 409);
+  answerWith({});
+  await generate(id);
+  assert.equal((await user.api("GET", `/summaries/${id}`)).content.overview, ANSWER.overview);
+
+  const silent = await createEndedCall([], { summaryEnabled: false, summaryStatus: "OFF", connectedSeconds: 135 });
+  await silent.user.api("POST", `/summaries/${silent.id}`, undefined, 409);
+  assert.equal((await silent.user.api("GET", `/summaries/${silent.id}`)).status, "OFF");
+});
+
 test("a call with almost no text has no summary, and nothing is sent", async () => {
   const { user, id } = await createEndedCall(["Hello?"]);
   answerWith({});
