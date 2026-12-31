@@ -15,9 +15,29 @@ const file = (name) => join(directory, name);
 // The model is optional: npm run mentions:install
 export const isAvailable = () => existsSync(file("encoder.onnx"));
 
-// Measured with synthetic speech. A higher score hears more names, but also similar words.
-const KEYWORD_SCORE = 2;
+// Measured together with synthetic speech. A higher score or more paths hear more names, but also
+// more similar words. With few paths the many spellings of one name push each other out.
+const KEYWORD_SCORE = 1.5;
 const KEYWORD_THRESHOLD = 0.1;
+const ACTIVE_PATHS = 32;
+
+// The model misses quiet voices, so they are made louder. Below the noise level nothing is said.
+const TARGET_PEAK = 0.5;
+const NOISE_PEAK = 0.002;
+const MAX_GAIN = 40;
+
+export const loudest = (samples) => samples.reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0);
+
+// Follows a louder voice at once and a quieter one slowly.
+export function createLeveler() {
+  let level = 0.05;
+  return (samples) => {
+    const peak = loudest(samples);
+    if (peak > NOISE_PEAK) level = Math.max(peak, level * 0.9);
+    const gain = Math.min(MAX_GAIN, Math.max(1, TARGET_PEAK / level));
+    return gain === 1 ? samples : samples.map((sample) => sample * gain);
+  };
+}
 
 let engine;
 let pieces;
@@ -49,7 +69,7 @@ export async function createSpotter(names, onMention) {
         provider: "cpu",
         debug: 0,
       },
-      maxActivePaths: 8,
+      maxActivePaths: ACTIVE_PATHS,
       numTrailingBlanks: 1,
       keywordsScore: KEYWORD_SCORE,
       keywordsThreshold: KEYWORD_THRESHOLD,
@@ -59,10 +79,11 @@ export async function createSpotter(names, onMention) {
     rmSync(temporary, { recursive: true, force: true });
   }
   const stream = spotter.createStream();
+  const makeLouder = createLeveler();
 
   return {
     hear(samples) {
-      stream.acceptWaveform({ sampleRate: SAMPLE_RATE, samples });
+      stream.acceptWaveform({ sampleRate: SAMPLE_RATE, samples: makeLouder(samples) });
       while (spotter.isReady(stream)) {
         spotter.decode(stream);
         if (!spotter.getResult(stream).keyword) continue;

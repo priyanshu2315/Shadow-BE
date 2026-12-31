@@ -32,10 +32,10 @@ async function until(check, what, ms = 25_000) {
   throw new Error(`Did not happen: ${what}`);
 }
 
-async function countMentions(name, recording) {
+async function countMentions(name, recording, volume = 1) {
   let count = 0;
   const spotter = await createSpotter([name], () => { count += 1; });
-  const { samples } = sherpa.readWave(`tests/sounds/${recording}.wav`, false);
+  const samples = sherpa.readWave(`tests/sounds/${recording}.wav`, false).samples.map((sample) => sample * volume);
   // In small blocks, as they arrive from a call.
   for (let at = 0; at < samples.length; at += 8192) spotter.hear(samples.slice(at, at + 8192));
   spotter.hear(new Float32Array(SAMPLE_RATE));
@@ -59,6 +59,9 @@ test("a word is split at the best total score", () => {
 test("hears the name, but not similar names", { skip }, async () => {
   assert.equal(await countMentions("Priyanshu", "priyanshu"), 1);
   assert.equal(await countMentions("Priyanshu", "other-names"), 0);
+  // A quiet voice
+  assert.equal(await countMentions("Priyanshu", "priyanshu", 0.02), 1);
+  assert.equal(await countMentions("Priyanshu", "other-names", 0.02), 0);
   assert.equal(await createSpotter([], () => {}), null);
 });
 

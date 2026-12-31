@@ -55,6 +55,7 @@ async function closeBrowser(session) {
   const { browser, page } = session;
   session.browser = null;
   if (!browser) return;
+  logListening(session);
   await within(4000, bridgePage.leaveRoom(page)).catch(() => {});
   await within(5000, browser.close()).catch(() => {});
 }
@@ -66,13 +67,31 @@ async function endSession(callId) {
   await closeBrowser(session);
 }
 
+// Tells whether the sound of the meeting arrived. What was said is never logged.
+function logListening({ callId, listening }) {
+  if (!listening) return;
+  logger.info("Stopped listening for names", {
+    callId,
+    soundSeconds: Math.round(listening.samples / nameSpotter.SAMPLE_RATE),
+    loudest: Number(listening.loudest.toFixed(3)),
+    timesHeard: listening.timesHeard,
+  });
+}
+
 // Listens for the names of the user, if there are any. A problem here never stops a call.
 async function listenForNames(session) {
-  if (!session.mentionNames.length || !nameSpotter.isAvailable()) return null;
+  if (!session.mentionNames.length || !nameSpotter.isAvailable()) {
+    logger.info("Not listening for names", {
+      callId: session.callId, hasNames: session.mentionNames.length > 0, hasModel: nameSpotter.isAvailable(),
+    });
+    return null;
+  }
   try {
     const spotter = await nameSpotter.createSpotter(session.mentionNames, () => {
+      session.listening.timesHeard += 1;
       if (session.isClosed || session.state !== "ADMITTED" || session.isReporting) return;
       session.isReporting = true;
+      logger.info("Heard a name", { callId: session.callId });
       session
         .onMention(new Date())
         .catch((error) => logger.warn("A mention was not saved", { callId: session.callId, errorName: error.name }))
@@ -80,9 +99,13 @@ async function listenForNames(session) {
         .finally(() => { session.isReporting = false; });
     });
     if (!spotter) return null;
+    session.listening = { samples: 0, loudest: 0, timesHeard: 0 };
+    logger.info("Listening for names", { callId: session.callId, names: session.mentionNames.length });
     let hasFailed = false;
     const hear = (samples) => {
       if (session.isClosed || hasFailed) return;
+      session.listening.samples += samples.length;
+      session.listening.loudest = Math.max(session.listening.loudest, nameSpotter.loudest(samples));
       try {
         spotter.hear(samples);
       } catch (error) {
