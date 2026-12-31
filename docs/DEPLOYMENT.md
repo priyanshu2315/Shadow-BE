@@ -32,7 +32,7 @@ In the repository, open **Settings → Secrets and variables → Actions → New
 | `DOCKER_USERNAME` | Your Docker Hub username |
 | `DOCKER_PASSWORD` | A Docker Hub access token with Read & Write permissions; use this in place of your account password |
 
-Create one Docker Hub repository named `shadow-be-01` in that namespace. Every push runs the tests, then publishes the application image for Linux AMD64 and ARM64 with `sha-<full commit SHA>`. Pushes to the default branch also update `latest`. Pull requests test and build without publishing. This image runs both the API and worker. The same repository also receives the migration image, tagged `migrate-sha-<full commit SHA>` and, on the default branch, `migrate-latest`.
+Create one Docker Hub repository named `shadow-be` in that namespace. Every push runs the tests, then publishes the application image for Linux AMD64 and ARM64 with `sha-<full commit SHA>`. Pushes to the default branch also publish the release tag, a number such as `12`. **Raise it before every push** in [ci.yml](../.github/workflows/ci.yml) (`tags="$tags ..."`), or the new image replaces the old one. The frontend has its own workflow with `IMAGE_TAG`; keep both numbers the same. Pull requests test and build without publishing. This image runs both the API and worker. The same repository also receives the migration image, tagged `migrate-sha-<full commit SHA>` and, on the default branch, `migrate-<release tag>`.
 
 Application environment values belong in `.env.server` on the host and are injected into both running containers by Compose. The image does not contain `.env`, database passwords, JWT/encryption keys, SMTP credentials or Bridge tokens. Docker Hub credentials are used only for the registry login. Do not add application secrets as Docker build arguments or `ENV` lines: they remain recoverable from the image. The full server configuration template is [deploy/server.env.example](../deploy/server.env.example).
 
@@ -43,11 +43,11 @@ GitHub Actions builds and Docker Hub publishing use their account quotas; keep w
 Prepare `.env.server` and the controls file as above, then set these two values in `.env.server`:
 
 ```dotenv
-SHADOW_IMAGE=your-docker-id/shadow-be-01
-SHADOW_VERSION=sha-FULL_COMMIT_SHA
+SHADOW_IMAGE=your-docker-id/shadow-be
+SHADOW_VERSION=RELEASE_TAG
 ```
 
-Use the tag of a successful workflow run. The host needs no source checkout, only these files in the same layout as the repository: `compose.yaml`, `deploy/init-db.sql`, `deploy/controls/bridge.json` and `.env.server`. Sign in with `docker login` if the repository is private, then run:
+Use the release tag or the `sha-…` tag of a successful workflow run. The host needs no source checkout, only these files in the same layout as the repository: `compose.yaml`, `deploy/init-db.sql`, `deploy/controls/bridge.json` and `.env.server`. Sign in with `docker login` if the repository is private, then run:
 
 ```sh
 docker compose --env-file .env.server config --quiet
@@ -59,6 +59,20 @@ curl --fail http://127.0.0.1:4000/api/health/ready
 ```
 
 For subsequent releases, back up the database, copy any changed `compose.yaml` or `deploy/init-db.sql`, change `SHADOW_VERSION` to the new tag, then repeat pull and up. Preserve the other `.env.server` values so database passwords and encryption keys continue to match.
+
+### AI summaries
+
+1. Create a key at <https://console.groq.com/keys>.
+2. Add it to `.env.server` as `SHADOW_GROQ_API_KEY=...`. `compose.yaml` passes it to the API and the worker as `GROQ_API_KEY`. If the copy of `compose.yaml` on the server is older, add `GROQ_API_KEY: ${SHADOW_GROQ_API_KEY:-}` under its `environment:`.
+3. Run `docker compose --env-file .env.server up -d`. It recreates both containers; `restart` does not load new values.
+4. Check both. This prints only `yes` or `no`:
+
+```sh
+docker compose --env-file .env.server exec api node -e "console.log(process.env.GROQ_API_KEY ? 'yes' : 'no')"
+docker compose --env-file .env.server exec worker node -e "console.log(process.env.GROQ_API_KEY ? 'yes' : 'no')"
+```
+
+Without the key, "Generate AI summary" is disabled and says why. Calls that ended without a summary can get one later with **Create summary** on their page, if their text was saved.
 
 ### Build directly on the host
 

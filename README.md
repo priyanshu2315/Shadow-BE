@@ -73,7 +73,7 @@ When somebody says the name of a user in a live call, Shadow leaves the call, te
 
 ## Call text
 
-In every live call Shadow writes down what is said and shows it on the call page. The text is meant for AI summaries later. A second speech model on the server (NVIDIA Parakeet, English only) does the work. The sound itself is never saved and never leaves the server; the text is stored in PostgreSQL and is deleted together with its call.
+In every live call Shadow writes down what is said and shows it on the call page. The AI summaries are written from it. A second speech model on the server (NVIDIA Parakeet, English only) does the work. The sound itself is never saved and never leaves the server; the text is stored in PostgreSQL and is deleted together with its call.
 
 - Install the model with `npm run models:install -- transcriber` (482 MB download, 660 MB on disk). The Docker image already contains it. Without the model everything else works and no text is written.
 - The worker needs about 830 MB more memory from its first call on. Speech takes about 0.4 seconds of one core per second. Two calls share one queue, so their text can arrive later but is not lost, unless more than 5 minutes are waiting.
@@ -84,7 +84,8 @@ In every live call Shadow writes down what is said and shows it on the call page
 
 After a live call with "Generate AI summary" on, the worker sends the text of the call to [Groq](https://console.groq.com) and saves the summary. It sends only the text and the names from the name alerts: no sound, email address, link or meeting name.
 
-- Create a key at <https://console.groq.com/keys> and set `GROQ_API_KEY` for the API **and** the worker. Never commit it. Test it with `npm run summary:check`, which sends a short invented meeting. Without a key, or without the model of the call text, the switch is not available.
+- Create a key at <https://console.groq.com/keys> and set `GROQ_API_KEY` for the API **and** the worker. With `compose.yaml` that is one line in `.env.server`: `SHADOW_GROQ_API_KEY` ([steps](docs/DEPLOYMENT.md#ai-summaries)). Never commit it. Test it with `npm run summary:check`, which sends a short invented meeting. Without a key, or without the model of the call text, the switch is disabled and says what is missing.
+- A call that ended without a summary can still get one: **Create summary** on its page uses the saved text.
 - `GROQ_TOKENS_PER_MINUTE` (default 8000) is the limit of your plan, input and output together. A text that does not fit into one request is summarised in parts that are then combined, about one request per minute. An hour of talking takes about 4 minutes.
 - When the limit of the day is reached, the summary fails and the user can try again later. All users share the limits of the key.
 - Switch on Zero Data Retention in the Data Controls of Groq, and make sure that your organization allows sending the text of its meetings.
