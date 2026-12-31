@@ -13,6 +13,11 @@ export async function getLink(req, res) {
   res.set("Cache-Control", "no-store").json({ data: { meetingUrl } });
 }
 
+export async function getTranscript(req, res) {
+  const transcript = await callService.getTranscript(req.user, req.validated.params.id);
+  res.set("Cache-Control", "no-store").json({ data: transcript });
+}
+
 export async function update(req, res) {
   res.json({ data: await callService.update(req.user, req.validated.params.id, req.validated.body) });
 }

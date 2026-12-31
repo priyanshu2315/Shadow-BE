@@ -17,7 +17,7 @@ jobs:
       - run: npm ci
       - run: npm run db:generate
       - run: npx playwright install --with-deps chromium
-      - run: npm run mentions:install
+      - run: npm run models:install -- name-spotter
       - run: npm test
   container:
     needs: test
@@ -40,7 +40,7 @@ jobs:
           image="${DOCKER_USERNAME:-local}/shadow-be"
           tags="sha-$GITHUB_SHA"
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
-            tags="$tags 05"
+            tags="$tags 06"
           fi
           # The migration image shares the repository: migrate-sha-<commit>, migrate-latest.
           {

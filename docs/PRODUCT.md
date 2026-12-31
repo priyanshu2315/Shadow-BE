@@ -209,7 +209,7 @@ Use the latest saved occurrence when dispatching. If an edit moves a call from 1
 
 ### One summary per call
 
-Generate a summary only when the effective preference is enabled, the organization permits processing and an approved transcript or caption source exists. Prefer Bridge-provided text. Keep audio recording and raw transcript retention off by default. Never send meeting content to an unapproved service.
+Generate a summary only when the effective preference is enabled, the organization permits processing and an approved transcript or caption source exists. Prefer Bridge-provided text. Never save audio. The text of every live call is written on the Shadow server and kept with the call until its owner deletes the call. Never send meeting content to an unapproved service.
 
 Each summary shows the meeting name, date, time, timezone and link to the call. Include a brief overview, discussion points, decisions, action items, owners and due dates when stated, and relevant mentions. Keep summaries grounded in that call. Use “Unassigned” or “No deadline stated” when needed. Mark partial coverage clearly. Do not invent decisions, speakers or attendance.
 
@@ -222,7 +222,7 @@ Each summary shows the meeting name, date, time, timezone and link to the call. 
 
 Provide an in-app notification list with unread state and direct links to the relevant call. Send actionable alerts for missing links, lost authorization, failed joining and summary availability. Honor preferences for routine completion messages. Avoid duplicate alerts across retries.
 
-Let users enter name variants. The source is either approved live captions or a keyword model on the Shadow server that compares the meeting sound with these names only: it is off until the user enters a name, writes no transcript, and saves or sends no audio. On every likely match the assistant leaves the call without asking, sends an alert and an email, and joins again after the time chosen in the schedule (2 minutes unless changed). It does not come back when the call ends first or the user chose “Leave now”. A similar word can also make it leave. Do not include private transcript text, passwords or raw meeting URLs in push previews.
+Let users enter name variants. The source is either approved live captions or a keyword model on the Shadow server that compares the meeting sound with these names only: it is off until the user enters a name, and saves or sends no audio. The owner sees which name matched and how it was heard. On every likely match the assistant leaves the call without asking, sends an alert and an email, and joins again after the time chosen in the schedule (2 minutes unless changed). It does not come back when the call ends first or the user chose “Leave now”. A similar word can also make it leave. Do not include private transcript text, passwords or raw meeting URLs in push previews.
 
 ## 10. Privacy, usability and record ownership
 

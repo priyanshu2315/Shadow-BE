@@ -3,7 +3,7 @@ import * as scheduleRepository from "../repositories/schedule.repository.js";
 import { limits } from "../config/limits.js";
 import { formatClockTime, formatDate, formatTimeRange } from "../utils/local-time.js";
 import { bridge } from "./bridge.service.js";
-import { reasonLabel } from "./call-view.service.js";
+import { describeMatch, reasonLabel } from "./call-view.service.js";
 
 // Records how a call ended. Every way of ending a call uses these functions.
 
@@ -36,12 +36,12 @@ export const notifyLinkNeeded = (call, changes) =>
     dedupeKey: `link-needed:${call.id}`,
   });
 
-// Says nothing about what was said, because alerts can be visible to others.
-export const notifyMention = (call, now, rejoinAt, changes) =>
+// Repeats only the name, not the sentence, because alerts can be visible to others.
+export const notifyMention = (call, { now, match, rejoinAt }, changes) =>
   changes.notify({
     type: "NAME_MENTIONED",
     title: "Somebody said your name, Shadow left",
-    body: `Join “${call.meetingName}” if you are needed. ${
+    body: `${describeMatch(match)} Join “${call.meetingName}” if you are needed. ${
       rejoinAt ? `Shadow joins again at ${formatClockTime(rejoinAt, call.timezone)}.` : "It ends before Shadow would join again."
     }`,
     action: "JOIN_CALL",

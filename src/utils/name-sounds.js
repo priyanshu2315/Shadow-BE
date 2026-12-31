@@ -16,7 +16,7 @@ const RULES = [
 const MAX_SPELLINGS = 48;
 
 // Accents are removed; the model has only the letters A to Z.
-const plain = (name) =>
+export const plain = (name) =>
   name.normalize("NFD").replace(/\p{M}/gu, "").toUpperCase().replace(/[^A-Z']+/g, " ").trim();
 
 export function soundsLike(name) {

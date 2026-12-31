@@ -12,11 +12,11 @@ RUN npm run db:generate
 USER node
 CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
 
-# The speech model of the name alerts.
-FROM base AS model
+# The speech models of the name alerts and of the call text.
+FROM base AS models
 RUN apt-get update && apt-get install -y --no-install-recommends bzip2
-COPY scripts/install-mentions.js ./scripts/
-RUN node scripts/install-mentions.js
+COPY scripts/install-models.js ./scripts/
+RUN node scripts/install-models.js
 
 FROM base AS runtime
 ENV NODE_ENV=production PLAYWRIGHT_BROWSERS_PATH=/opt/chromium
@@ -25,7 +25,7 @@ RUN npm ci --omit=dev --no-audit --no-fund \
     && chmod -R a+rX /opt/chromium \
     && npm cache clean --force && rm -rf /var/lib/apt/lists/*
 COPY --from=migrate /app/node_modules/.prisma ./node_modules/.prisma
-COPY --from=model /app/models ./models
+COPY --from=models /app/models ./models
 COPY src ./src
 COPY scripts ./scripts
 COPY server.js worker.js ./

@@ -8,7 +8,9 @@ import { mailer } from "../src/config/mailer.js";
 import { runStep } from "../src/services/call-execution.service.js";
 import { sendMention, sendResult } from "../src/services/call-email.service.js";
 import { closeAttempt, closeByUser, closeUnheld } from "../src/services/call-outcome.service.js";
-import { createSpotter, isAvailable, SAMPLE_RATE } from "../src/services/name-spotter.service.js";
+import { describeMatch } from "../src/services/call-view.service.js";
+import { createSpotter, isAvailable, SAMPLE_RATE, toKeywords } from "../src/services/name-spotter.service.js";
+import { isAvailable as canWriteText } from "../src/services/transcriber.service.js";
 import { soundsLike } from "../src/utils/name-sounds.js";
 import { splitIntoPieces } from "../src/utils/word-pieces.js";
 import { AGENT_TOKEN, browsers, openFakeRoom } from "./fake-bridge.js";
@@ -19,7 +21,7 @@ import { createUser, prisma, stop } from "./helpers.js";
 
 after(stop);
 
-const skip = isAvailable() ? false : "Install the speech model: npm run mentions:install";
+const skip = isAvailable() ? false : "Install the speech model: npm run models:install";
 const MINUTE = 60_000;
 
 async function until(check, what, ms = 25_000) {
@@ -63,6 +65,26 @@ test("hears the name, but not similar names", { skip }, async () => {
   assert.equal(await countMentions("Priyanshu", "priyanshu", 0.02), 1);
   assert.equal(await countMentions("Priyanshu", "other-names", 0.02), 0);
   assert.equal(await createSpotter([], () => {}), null);
+});
+
+test("tells which name matched and how it was heard", { skip }, async () => {
+  const listed = toKeywords(["Priyanshu", "Preyanshu", "Free young shoe"]);
+  const ownerOf = (spelling) => listed.find(({ heardAs }) => heardAs === spelling)?.name;
+  // "Priyanshu" can also sound like this, but the user wrote it as a name of its own.
+  assert.equal(ownerOf("PREYANSHU"), "Preyanshu");
+  assert.equal(ownerOf("PRIAN CHEW"), "Priyanshu");
+  assert.equal(new Set(listed.map(({ heardAs }) => heardAs)).size, listed.length);
+
+  const matches = [];
+  const spotter = await createSpotter(["Himanshi", "Priyanshu"], (match) => matches.push(match));
+  spotter.hear(sherpa.readWave("tests/sounds/priyanshu.wav", false).samples);
+  spotter.hear(new Float32Array(SAMPLE_RATE));
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].name, "Priyanshu");
+  assert.ok(soundsLike("Priyanshu").includes(matches[0].heardAs));
+
+  assert.equal(describeMatch({ name: "Priyanshu", heardAs: "PRIYANSHU" }), "Matched “Priyanshu”.");
+  assert.equal(describeMatch({ name: "Priyanshu", heardAs: "PRIAN CHEW" }), "Matched “Priyanshu”, heard as “prian chew”.");
 });
 
 test("names are saved for the user and unsuitable ones are refused", async () => {
@@ -120,9 +142,15 @@ test("every mention: Shadow leaves, tells the user and joins again after the cho
       const alerts = await mentions(user);
       assert.equal(alerts.length, round);
       assert.deepEqual([alerts[0].action, alerts[0].callId], ["JOIN_CALL", id]);
+      assert.match(alerts[0].body, /^Matched “Priyanshu”/);
       assert.ok(!JSON.stringify(alerts).includes("bridge.example.com"));
       const view = await user.api("GET", `/calls/${id}`);
       assert.equal(Date.parse(view.rejoinAt), away.nextRetryAt.getTime());
+      assert.equal(view.mentions.length, round);
+      const { name, heardAs, heardAt } = view.mentions.at(-1);
+      assert.equal(name, "Priyanshu");
+      assert.ok(heardAs);
+      assert.equal(Date.parse(heardAt), connections.at(-1).disconnectedAt.getTime());
       assert.ok(view.allowedActions.includes("LEAVE"));
 
       await sendMention({ callId: id, rejoinAt: view.rejoinAt });
@@ -139,6 +167,7 @@ test("every mention: Shadow leaves, tells the user and joins again after the cho
     }
     const [email] = send.mock.calls[0].arguments;
     assert.equal(email.to, user.email);
+    assert.match(email.text, /Matched “Priyanshu”/);
     assert.match(email.text, new RegExp(`joins again at .+/calls/${id}`, "s"));
     assert.ok(!JSON.stringify(email).includes("bridge.example.com"));
 
@@ -222,12 +251,13 @@ test("the time until Shadow joins again is saved with the schedule", async () =>
   assert.equal((await user.api("GET", `/schedules/${schedule.id}/duplicate`)).rejoinAfterSeconds, 75);
 });
 
-test("without names Shadow does not listen", { skip }, async () => {
+test("without names Shadow never leaves, and hears the call only to write its text", { skip }, async () => {
   const started = await joinCall([], "priyanshu.wav");
   await delay(7000);
   assert.deepEqual(await mentions(started.user), []);
   const [browser] = browsers;
   const [page] = browser.contexts()[0].pages();
-  assert.equal(await page.evaluate(() => typeof globalThis.shadowHear), "undefined");
+  const type = await page.evaluate(() => typeof globalThis.shadowHear);
   await leave(started);
+  assert.equal(type, canWriteText() ? "function" : "undefined");
 });

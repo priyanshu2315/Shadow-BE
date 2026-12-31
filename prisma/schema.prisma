@@ -231,10 +231,12 @@ model Call {
   createdAt         DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime      @updatedAt @db.Timestamptz(3)
 
-  schedule    Schedule         @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
-  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  connections CallConnection[]
-  summary     Summary?
+  schedule        Schedule         @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connections     CallConnection[]
+  mentions        CallMention[]
+  transcriptParts TranscriptPart[]
+  summary         Summary?
 
   @@unique([scheduleId, localDate])
   @@index([userId, startAt])
@@ -253,6 +255,33 @@ model CallConnection {
 
   @@index([callId])
   @@map("call_connections")
+}
+
+// Why Shadow left: somebody said a name of the user.
+model CallMention {
+  id      String   @id @default(uuid())
+  callId  String
+  heardAt DateTime @db.Timestamptz(3)
+  // The name from the settings, and the spelling of it that the sound matched.
+  name    String
+  heardAs String
+  call    Call     @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@index([callId, heardAt])
+  @@map("call_mentions")
+}
+
+// What was said, about one sentence per row. While Shadow is out of the call nothing is written.
+model TranscriptPart {
+  id        String   @id @default(uuid())
+  callId    String
+  startedAt DateTime @db.Timestamptz(3)
+  endedAt   DateTime @db.Timestamptz(3)
+  text      String
+  call      Call     @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@index([callId, startedAt])
+  @@map("transcript_parts")
 }
 
 model Summary {

@@ -22,7 +22,7 @@
     "bridge:check-live": "node scripts/check-live.js",
     "deploy:check": "node scripts/check-deployment.js",
     "deploy:init": "node scripts/init-deployment.js",
-    "mentions:install": "node scripts/install-mentions.js",
+    "models:install": "node scripts/install-models.js",
     "mentions:check": "node scripts/check-mentions.js",
     "lint": "eslint .",
     "test": "node scripts/run-tests.js"

@@ -15,5 +15,6 @@ callRoutes.get("/:id", withId, callController.get);
 callRoutes.patch("/:id", withId, validate({ body: updateBody }), callController.update);
 callRoutes.delete("/:id", withId, callController.remove);
 callRoutes.get("/:id/link", withId, callController.getLink);
+callRoutes.get("/:id/transcript", withId, callController.getTranscript);
 callRoutes.post("/:id/skip", withId, callController.skip);
 callRoutes.post("/:id/leave", withId, callController.leave);

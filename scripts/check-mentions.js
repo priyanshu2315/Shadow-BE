@@ -8,7 +8,7 @@ if (!path || !names.length) {
   console.error('Usage: npm run mentions:check -- recording.wav "Priyanshu" ["Another spelling"]');
   process.exitCode = 1;
 } else if (!isAvailable()) {
-  console.error("The speech model is missing. Run: npm run mentions:install");
+  console.error("The speech model is missing. Run: npm run models:install");
   process.exitCode = 1;
 } else {
   const wave = sherpa.readWave(path, false);
@@ -17,7 +17,10 @@ if (!path || !names.length) {
     process.exitCode = 1;
   } else {
     let count = 0;
-    const spotter = await createSpotter(names, () => { count += 1; });
+    const spotter = await createSpotter(names, ({ name, heardAs }) => {
+      count += 1;
+      console.log(`Matched "${name}", heard as "${heardAs.toLowerCase()}".`);
+    });
     spotter?.hear(wave.samples);
     // The engine decides a moment after the word.
     spotter?.hear(new Float32Array(SAMPLE_RATE));

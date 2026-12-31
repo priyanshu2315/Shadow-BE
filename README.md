@@ -64,12 +64,21 @@ The check expects sign-in on `https://bridge-beta.vayuz.com` in a single tab. If
 
 ## Name alerts
 
-When somebody says the name of a user in a live call, Shadow leaves the call, tells the user in the app, as a desktop alert and by email, and joins again after the time set in the schedule. It also emails the result when a call is over. The emails need `EMAIL_DRIVER=smtp`, and their links use `FRONTEND_URL`. A small speech model on the server compares the meeting sound with the names from the user's settings. It writes no transcript, and no audio is saved or leaves the server.
+When somebody says the name of a user in a live call, Shadow leaves the call, tells the user in the app, as a desktop alert and by email, and joins again after the time set in the schedule. It also emails the result when a call is over. The emails need `EMAIL_DRIVER=smtp`, and their links use `FRONTEND_URL`. A small speech model on the server compares the meeting sound with the names from the user's settings. No audio is saved or leaves the server. The call page, the alert and the email say which name matched and how it was heard.
 
-- Install the model once with `npm run mentions:install` (17.6 MB download, 5 MB on disk). The Docker image already contains it.
+- Install the model once with `npm run models:install -- name-spotter` (17.6 MB download, 5 MB on disk). The Docker image already contains it.
 - Try a name on your own recording (WAV, mono, 16 bit, 16,000 Hz): `npm run mentions:check -- recording.wav "Priyanshu"`.
 - The model knows English. If it misses a name, add a second spelling as it sounds in English. The rules are in [name-sounds.js](src/utils/name-sounds.js).
 - Make sure that your organization allows listening in its meetings before you use it.
+
+## Call text
+
+In every live call Shadow writes down what is said and shows it on the call page. The text is meant for AI summaries later. A second speech model on the server (NVIDIA Parakeet, English only) does the work. The sound itself is never saved and never leaves the server; the text is stored in PostgreSQL and is deleted together with its call.
+
+- Install the model with `npm run models:install -- transcriber` (482 MB download, 660 MB on disk). The Docker image already contains it. Without the model everything else works and no text is written.
+- The worker needs about 830 MB more memory from its first call on. Speech takes about 0.4 seconds of one core per second. Two calls share one queue, so their text can arrive later but is not lost, unless more than 5 minutes are waiting.
+- Names and mixed languages are often written wrong. The text does not say who is speaking. While Shadow is out of the call after a mention, nothing is written.
+- The people in the meeting must know that it is written down. Make sure that your organization allows it.
 
 ## Hosted database and Redis
 
@@ -116,7 +125,7 @@ Good to know:
 ## What is not built
 
 - **Cloud execution verification.** The user has confirmed the real Bridge agent name; automated live-mode tests use a stand-in website (`tests/fake-bridge.js`). Scheduled execution on a cloud host still needs the test in PRODUCT.md section 11.
-- **AI summaries.** There is no approved transcript source yet. Simulation shows fixed sample texts; in live mode summaries are unavailable.
-- **Name alerts and mobile notifications.** They need approved captions and a delivery channel.
+- **AI summaries.** The text of live calls is saved, but it is not sent to an AI service yet. Simulation shows fixed sample texts; in live mode summaries are unavailable.
+- **Mobile notifications.** They need a delivery channel.
 - **Provisioned cloud host.** Docker, Compose, preflight checks and a [deployment runbook](docs/DEPLOYMENT.md) are included. A target host, domains and production SMTP settings still need to be supplied.
 - **Google Secret Manager** (`SECRET_STORE=gcp`) is written but was never run against a real Google project.

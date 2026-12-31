@@ -1,18 +1,19 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { soundsLike } from "../utils/name-sounds.js";
+import { createLeveler } from "../utils/loudness.js";
+import { plain, soundsLike } from "../utils/name-sounds.js";
 import { readPieces, splitIntoPieces } from "../utils/word-pieces.js";
 
 // Listens for names in the sound of a meeting, on this computer. It compares the sound only with
-// the given names. Sound and text are never saved, logged or sent anywhere.
+// the given names. The sound is never saved, logged or sent anywhere.
 
 export const SAMPLE_RATE = 16_000;
 
 const directory = join(import.meta.dirname, "..", "..", "models", "name-spotter");
 const file = (name) => join(directory, name);
 
-// The model is optional: npm run mentions:install
+// The model is optional: npm run models:install
 export const isAvailable = () => existsSync(file("encoder.onnx"));
 
 // Measured together with synthetic speech. A higher score or more paths hear more names, but also
@@ -21,34 +22,24 @@ const KEYWORD_SCORE = 1.5;
 const KEYWORD_THRESHOLD = 0.1;
 const ACTIVE_PATHS = 32;
 
-// The model misses quiet voices, so they are made louder. Below the noise level nothing is said.
-const TARGET_PEAK = 0.5;
-const NOISE_PEAK = 0.002;
-const MAX_GAIN = 40;
-
-export const loudest = (samples) => samples.reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0);
-
-// Follows a louder voice at once and a quieter one slowly.
-export function createLeveler() {
-  let level = 0.05;
-  return (samples) => {
-    const peak = loudest(samples);
-    if (peak > NOISE_PEAK) level = Math.max(peak, level * 0.9);
-    const gain = Math.min(MAX_GAIN, Math.max(1, TARGET_PEAK / level));
-    return gain === 1 ? samples : samples.map((sample) => sample * gain);
-  };
-}
-
 let engine;
 let pieces;
 
-function toKeywords(names) {
+// All spellings to listen for, each with the name it belongs to: { name, heardAs, keyword }.
+// Names can share a spelling. It belongs to the name that is written this way, otherwise to the first.
+export function toKeywords(names) {
   pieces ??= readPieces(readFileSync(file("bpe.model")));
-  const spellings = new Set(names.flatMap(soundsLike));
-  return [...spellings].map((spelling) => splitIntoPieces(spelling, pieces)?.join(" ")).filter(Boolean);
+  const owners = new Map();
+  const add = (spelling, name) => spelling && !owners.has(spelling) && owners.set(spelling, name);
+  for (const name of names) add(plain(name), name);
+  for (const name of names) for (const spelling of soundsLike(name)) add(spelling, name);
+  return [...owners]
+    .map(([heardAs, name]) => ({ name, heardAs, keyword: splitIntoPieces(heardAs, pieces)?.join(" ") }))
+    .filter(({ keyword }) => keyword);
 }
 
 // Returns null when there is nothing to listen for. `hear` takes samples from -1 to 1.
+// `onMention` receives { name, heardAs }: the name of the user and the spelling that matched.
 export async function createSpotter(names, onMention) {
   const keywords = toKeywords(names);
   if (!keywords.length) return null;
@@ -59,7 +50,8 @@ export async function createSpotter(names, onMention) {
   let spotter;
   try {
     const keywordsFile = join(temporary, "keywords.txt");
-    writeFileSync(keywordsFile, `${keywords.join("\n")}\n`, { mode: 0o600 });
+    // The engine answers with the text behind @, here the position in the list.
+    writeFileSync(keywordsFile, keywords.map(({ keyword }, i) => `${keyword} @${i}\n`).join(""), { mode: 0o600 });
     spotter = new engine.KeywordSpotter({
       featConfig: { sampleRate: SAMPLE_RATE, featureDim: 80 },
       modelConfig: {
@@ -79,16 +71,18 @@ export async function createSpotter(names, onMention) {
     rmSync(temporary, { recursive: true, force: true });
   }
   const stream = spotter.createStream();
-  const makeLouder = createLeveler();
+  const level = createLeveler();
 
   return {
     hear(samples) {
-      stream.acceptWaveform({ sampleRate: SAMPLE_RATE, samples: makeLouder(samples) });
+      stream.acceptWaveform({ sampleRate: SAMPLE_RATE, samples: level(samples) });
       while (spotter.isReady(stream)) {
         spotter.decode(stream);
-        if (!spotter.getResult(stream).keyword) continue;
+        const { keyword } = spotter.getResult(stream);
+        if (!keyword) continue;
         spotter.reset(stream);
-        onMention();
+        const { name, heardAs } = keywords[Number(keyword)];
+        onMention({ name, heardAs });
       }
     },
   };

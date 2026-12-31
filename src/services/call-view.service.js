@@ -46,6 +46,12 @@ export const reasonLabel = (code) => (code ? (REASONS[code] ?? code) : null);
 export const rejoinTime = (call) =>
   call.status === "RECONNECTING" && call.reason === "NAME_MENTIONED" && call.nextRetryAt < call.endAt ? call.nextRetryAt : null;
 
+// "Matched “Priyanshu”, heard as “prian chew”." The second part only when it differs.
+export function describeMatch({ name, heardAs }) {
+  const heard = heardAs.toLowerCase();
+  return heard === name.toLowerCase() ? `Matched “${name}”.` : `Matched “${name}”, heard as “${heard}”.`;
+}
+
 export const isEditable = (call, now) =>
   call.startAt > now &&
   (UPCOMING.includes(call.status) || (call.status === "SKIPPED" && call.reason === "NONEXISTENT_TIME"));

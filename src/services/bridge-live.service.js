@@ -4,9 +4,11 @@ import { env } from "../config/env.js";
 import { limits } from "../config/limits.js";
 import { logger } from "../config/logger.js";
 import * as callRepository from "../repositories/call.repository.js";
+import { loudest } from "../utils/loudness.js";
 import { within } from "../utils/within.js";
 import * as bridgePage from "./bridge-page.service.js";
 import * as nameSpotter from "./name-spotter.service.js";
+import * as transcriber from "./transcriber.service.js";
 
 // Joins real Bridge meetings with one browser per call. Each session belongs to the worker
 // that opened it. PostgreSQL decides whether a call may go on: every two seconds the worker
@@ -55,9 +57,20 @@ async function closeBrowser(session) {
   const { browser, page } = session;
   session.browser = null;
   if (!browser) return;
+  finishText(session);
   logListening(session);
   await within(4000, bridgePage.leaveRoom(page)).catch(() => {});
   await within(5000, browser.close()).catch(() => {});
+}
+
+// The last sentences are written after Shadow has left, so leaving never waits for them.
+const unfinishedTexts = new Set();
+
+function finishText({ transcript, onTextSaved }) {
+  if (!transcript) return;
+  const work = transcript.finish().then(onTextSaved).catch(() => {});
+  unfinishedTexts.add(work);
+  work.finally(() => unfinishedTexts.delete(work));
 }
 
 async function endSession(callId) {
@@ -70,7 +83,7 @@ async function endSession(callId) {
 // Tells whether the sound of the meeting arrived. What was said is never logged.
 function logListening({ callId, listening }) {
   if (!listening) return;
-  logger.info("Stopped listening for names", {
+  logger.info("Stopped listening", {
     callId,
     soundSeconds: Math.round(listening.samples / nameSpotter.SAMPLE_RATE),
     loudest: Number(listening.loudest.toFixed(3)),
@@ -78,7 +91,34 @@ function logListening({ callId, listening }) {
   });
 }
 
-// Listens for the names of the user, if there are any. A problem here never stops a call.
+// Passes the sound of the meeting on to the name alerts and to the text. Returns null if neither
+// is possible. A problem here never stops a call.
+async function listen(session) {
+  session.listening = { samples: 0, loudest: 0, timesHeard: 0 };
+  const listeners = [await listenForNames(session)];
+  if (transcriber.isAvailable()) {
+    session.transcript = transcriber.createTranscriber(session.callId, session.onText);
+    listeners.push(session.transcript.hear);
+  }
+  const active = new Set(listeners.filter(Boolean));
+  if (active.size === 0) return null;
+  const hear = (samples) => {
+    if (session.isClosed) return;
+    session.listening.samples += samples.length;
+    session.listening.loudest = Math.max(session.listening.loudest, loudest(samples));
+    for (const listener of active) {
+      try {
+        listener(samples);
+      } catch (error) {
+        active.delete(listener);
+        logger.warn("Listening stopped", { callId: session.callId, errorName: error.name });
+      }
+    }
+  };
+  return { sampleRate: nameSpotter.SAMPLE_RATE, hear };
+}
+
+// Listens for the names of the user, if there are any.
 async function listenForNames(session) {
   if (!session.mentionNames.length || !nameSpotter.isAvailable()) {
     logger.info("Not listening for names", {
@@ -87,33 +127,20 @@ async function listenForNames(session) {
     return null;
   }
   try {
-    const spotter = await nameSpotter.createSpotter(session.mentionNames, () => {
+    const spotter = await nameSpotter.createSpotter(session.mentionNames, (match) => {
       session.listening.timesHeard += 1;
       if (session.isClosed || session.state !== "ADMITTED" || session.isReporting) return;
       session.isReporting = true;
       logger.info("Heard a name", { callId: session.callId });
       session
-        .onMention(new Date())
+        .onMention(new Date(), match)
         .catch((error) => logger.warn("A mention was not saved", { callId: session.callId, errorName: error.name }))
         // It normally closes this session. If it could not, the next mention tries again.
         .finally(() => { session.isReporting = false; });
     });
     if (!spotter) return null;
-    session.listening = { samples: 0, loudest: 0, timesHeard: 0 };
     logger.info("Listening for names", { callId: session.callId, names: session.mentionNames.length });
-    let hasFailed = false;
-    const hear = (samples) => {
-      if (session.isClosed || hasFailed) return;
-      session.listening.samples += samples.length;
-      session.listening.loudest = Math.max(session.listening.loudest, nameSpotter.loudest(samples));
-      try {
-        spotter.hear(samples);
-      } catch (error) {
-        hasFailed = true;
-        logger.warn("Name alerts stopped", { callId: session.callId, errorName: error.name });
-      }
-    };
-    return { sampleRate: nameSpotter.SAMPLE_RATE, hear };
+    return spotter.hear;
   } catch (error) {
     logger.warn("Name alerts could not start", { callId: session.callId, errorName: error.name });
     return null;
@@ -123,7 +150,7 @@ async function listenForNames(session) {
 async function enter(session, credentials) {
   if (!bridgePage.isAgentToken(credentials.agentToken)) return { state: "FAILED", reason: "LOGIN_EXPIRED" };
   const opened = await openBrowser(env.BRIDGE_ORIGIN, {
-    agentToken: credentials.agentToken, silentMicrophone: bridgePage.entersOnOpen, sound: await listenForNames(session),
+    agentToken: credentials.agentToken, silentMicrophone: bridgePage.entersOnOpen, sound: await listen(session),
   });
   Object.assign(session, opened);
   // The call may have ended while the browser was starting.
@@ -161,14 +188,15 @@ async function logEntry({ callId, state, page, identifier }) {
 // Possible answers: ADMITTED, WAITING, RETRY (temporary problem) or FAILED with a reason.
 // `onEvent` hears what happens afterwards and returns false when it does not fit yet.
 // `onMention` is called when somebody seems to say one of the `mentionNames`. It leaves the call.
-export async function join({ call, credentials, meetingUrl, onEvent, mentionNames = [], onMention }) {
+// `onText` saves a part of the text, `onTextSaved` hears when the session has no more.
+export async function join({ call, credentials, meetingUrl, onEvent, mentionNames = [], onMention, onText, onTextSaved }) {
   if (!env.EXECUTION_ENABLED) return { state: "FAILED", reason: "EXECUTION_DISABLED" };
   await endSession(call.id);
   if (isStopping) return { state: "RETRY" };
   if (sessions.size >= env.BRIDGE_MAX_CALLS) return { state: "RETRY", reason: "WORKER_BUSY" };
 
   const session = {
-    callId: call.id, meetingUrl, onEvent, mentionNames, onMention,
+    callId: call.id, meetingUrl, onEvent, mentionNames, onMention, onText, onTextSaved,
     state: "JOINING", step: "open browser", savedAt: new Date(),
   };
   sessions.set(call.id, session);
@@ -216,6 +244,7 @@ export async function shutdown() {
       await deliver(session).catch(() => {});
     }),
   );
+  await within(8000, Promise.all(unfinishedTexts)).catch(() => {});
 }
 
 // ---------- During the call ----------
@@ -333,7 +362,10 @@ export const hasCaptions = async () => false;
 export const capabilities = Object.freeze({
   microphone: { available: false, reason: "A cloud assistant cannot use your computer's microphone." },
   camera: { available: false, reason: "A cloud assistant cannot use your computer's camera." },
-  summary: { available: false, reason: "No approved source for meeting text is connected yet." },
+  summary: { available: false, reason: "AI summaries are not connected yet. The full text of a call is on its page." },
+  transcript: transcriber.isAvailable()
+    ? { available: true, reason: null }
+    : { available: false, reason: "The speech model for the call text is not installed on this server." },
   nameMentions: nameSpotter.isAvailable()
     ? { available: true, reason: null }
     : { available: false, reason: "The speech model for name alerts is not installed on this server." },

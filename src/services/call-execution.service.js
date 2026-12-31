@@ -2,6 +2,7 @@ import { env } from "../config/env.js";
 import { limits } from "../config/limits.js";
 import * as bridgeConnectionRepository from "../repositories/bridge-connection.repository.js";
 import * as callRepository from "../repositories/call.repository.js";
+import * as transcriptRepository from "../repositories/transcript.repository.js";
 import * as userRepository from "../repositories/user.repository.js";
 import { bridge } from "./bridge.service.js";
 import * as callEmailService from "./call-email.service.js";
@@ -10,6 +11,7 @@ import { rejoinTime } from "./call-view.service.js";
 import { runChange } from "./change.service.js";
 import * as clockService from "./clock.service.js";
 import * as meetingLinkService from "./meeting-link.service.js";
+import * as realtimeService from "./realtime.service.js";
 import { readCredentials } from "./secret.service.js";
 
 // Runs the timed steps of a call. PostgreSQL is checked again at every step, so an
@@ -114,7 +116,9 @@ async function requestJoin(call, connection, now) {
         // A live session reports what happens later in the call.
         onEvent: (event) => handleBridgeEvent(call, event, event.at),
         mentionNames: user?.mentionNames ?? [],
-        onMention: (now) => leaveAfterMention(call, now),
+        onMention: (now, match) => leaveAfterMention(call, now, match),
+        onText: (part) => transcriptRepository.add({ callId: call.id, ...part }),
+        onTextSaved: () => realtimeService.publish(call.userId, "transcript.updated", { callId: call.id }),
       })
     : { state: "FAILED", reason: "BRIDGE_NOT_CONNECTED" };
   try {
@@ -264,8 +268,8 @@ export function handleBridgeEvent(call, { event, reason, recoverOnAttempt = null
 }
 
 // Somebody said the name of the user: Shadow leaves, tells the user and joins again later. This
-// happens every time. Returns false when the call was not running.
-async function leaveAfterMention(call, now) {
+// happens every time. `match` says which name it was. Returns false when the call was not running.
+async function leaveAfterMention(call, now, match) {
   const left = await runChange(call.userId, now, async (db, changes) => {
     const current = await callRepository.findWithSchedule(call.id, db);
     if (current?.status !== "IN_PROGRESS") return null;
@@ -277,8 +281,9 @@ async function leaveAfterMention(call, now) {
       { status: "RECONNECTING", reason: "NAME_MENTIONED", retryCount: 0, nextRetryAt },
       db,
     );
+    await callRepository.addMention({ callId: current.id, heardAt: now, ...match }, db);
     changes.call(updated);
-    await outcome.notifyMention(updated, now, rejoinTime(updated), changes);
+    await outcome.notifyMention(updated, { now, match, rejoinAt: rejoinTime(updated) }, changes);
     return updated;
   });
   if (!left) return false;

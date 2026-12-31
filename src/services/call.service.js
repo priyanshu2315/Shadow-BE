@@ -1,6 +1,7 @@
 import * as auditRepository from "../repositories/audit.repository.js";
 import * as callRepository from "../repositories/call.repository.js";
 import * as scheduleRepository from "../repositories/schedule.repository.js";
+import * as transcriptRepository from "../repositories/transcript.repository.js";
 import { AppError } from "../utils/app-error.js";
 import { resolveCallTimes } from "../utils/local-time.js";
 import * as accessService from "./access.service.js";
@@ -26,7 +27,13 @@ export async function list(user, filters) {
 export async function get(user, id) {
   const call = accessService.requireOwned(user, await callRepository.findDetail(id), "Call");
   const [now, activity] = await Promise.all([clockService.now(user.id), auditRepository.listForCall(id)]);
-  return { ...toCallView(call, now), connections: call.connections, activity };
+  return { ...toCallView(call, now), connections: call.connections, mentions: call.mentions, activity };
+}
+
+// Everything that was said while Shadow was in the call.
+export async function getTranscript(user, id) {
+  await getOwned(user, id);
+  return { parts: await transcriptRepository.list(id) };
 }
 
 export async function getLink(user, id) {

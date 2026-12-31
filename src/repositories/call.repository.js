@@ -15,6 +15,7 @@ export const findDetail = (id) =>
     where: { id },
     include: {
       connections: { select: { connectedAt: true, disconnectedAt: true }, orderBy: { connectedAt: "asc" } },
+      mentions: { select: { id: true, heardAt: true, name: true, heardAs: true }, orderBy: { heardAt: "asc" } },
     },
   });
 
@@ -188,6 +189,13 @@ export const closeConnections = (callId, disconnectedAt, db = prisma) =>
 
 export const listConnections = (callId, db = prisma) =>
   db.callConnection.findMany({ where: { callId }, orderBy: { connectedAt: "asc" } });
+
+// ---------- Mentions ----------
+
+export const addMention = (data, db = prisma) => db.callMention.create({ data, select: { id: true } });
+
+export const findLastMention = (callId) =>
+  prisma.callMention.findFirst({ where: { callId }, orderBy: { heardAt: "desc" } });
 
 // ---------- History deletion ----------
 
