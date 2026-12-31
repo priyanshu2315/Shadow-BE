@@ -12,6 +12,7 @@ authRoutes.post("/logout", requireAuth, authController.logout);
 authRoutes.use(limitAuthAttempts);
 authRoutes.post("/register", validate({ body: registerBody }), authController.register);
 authRoutes.post("/login", validate({ body: loginBody }), authController.login);
+authRoutes.post("/email-link", validate({ body: tokenBody }), authController.loginByEmailLink);
 authRoutes.post("/verify-email", validate({ body: tokenBody }), authController.verifyEmail);
 authRoutes.post("/resend-verification", limitEmailRequests, validate({ body: emailBody }), authController.resendVerification);
 authRoutes.post("/forgot-password", limitEmailRequests, validate({ body: emailBody }), authController.forgotPassword);

@@ -23,7 +23,8 @@ const handlers = {
   "auth-email": sendAuthEmail,
   "mention-email": sendMentionEmail,
   "result-email": sendResultEmail,
-  ...(env.BRIDGE_MODE === "simulation" && { summary: generateSummary, simulation: runSimulationJob }),
+  summary: generateSummary,
+  ...(env.BRIDGE_MODE === "simulation" && { simulation: runSimulationJob }),
 };
 
 const queue = await waitForQueue();

@@ -54,6 +54,8 @@ model Session {
 enum AuthTokenType {
   VERIFY_EMAIL
   RESET_PASSWORD
+  // Signs the user in from an email about a call.
+  EMAIL_LINK
 }
 
 model AuthToken {

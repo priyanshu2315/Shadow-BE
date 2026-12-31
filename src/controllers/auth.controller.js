@@ -12,6 +12,10 @@ export async function login(req, res) {
   res.json({ data: toSessionResponse(await authService.login(req.validated.body)) });
 }
 
+export async function loginByEmailLink(req, res) {
+  res.json({ data: toSessionResponse(await authService.loginByEmailLink(req.validated.body.token)) });
+}
+
 export async function logout(req, res) {
   await authService.logout(req.sessionId);
   res.status(204).end();

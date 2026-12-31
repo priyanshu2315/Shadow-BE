@@ -36,6 +36,9 @@ export const limits = Object.freeze({
 
   // Summaries
   staleSummaryMs: 10 * MINUTE,
+  // The end of a live call: the worker leaves within seconds, then it writes the last sentences.
+  summaryDelayMs: 15 * SECOND,
+  textWaitMs: 6 * MINUTE,
   minimumSummarySeconds: 60,
 
   // Worker. The tick and the maintenance only read PostgreSQL.
@@ -55,6 +58,8 @@ export const limits = Object.freeze({
   // Accounts
   verifyEmailTtlMs: DAY,
   resetPasswordTtlMs: HOUR,
+  // The link in an email about a call, and the session it starts.
+  emailLinkTtlMs: DAY,
   authAttemptsPerWindow: 20,
   emailRequestsPerWindow: 5,
   authWindowMs: 15 * MINUTE,

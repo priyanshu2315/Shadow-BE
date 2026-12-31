@@ -24,6 +24,7 @@
     "deploy:init": "node scripts/init-deployment.js",
     "models:install": "node scripts/install-models.js",
     "mentions:check": "node scripts/check-mentions.js",
+    "summary:check": "node scripts/check-summary.js",
     "lint": "eslint .",
     "test": "node scripts/run-tests.js"
   },

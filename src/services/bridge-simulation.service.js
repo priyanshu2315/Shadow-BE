@@ -56,6 +56,9 @@ export const holdsSessions = false;
 export async function leave() {}
 export async function shutdown() {}
 
+// Simulated calls have no text to wait for.
+export const waitForText = async () => {};
+
 export async function hasCaptions(userId, db) {
   const settings = await simulationRepository.find(userId, db);
   return settings.captionsAvailable;

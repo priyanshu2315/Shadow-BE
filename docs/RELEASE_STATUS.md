@@ -18,7 +18,7 @@
 
 | Item | Required input / verification |
 | --- | --- |
-| Real summaries | Bridge transcript/caption interface, processing permission, approved AI provider and retention policy. Live summaries remain visibly unavailable. |
+| Real summaries | Built with the text of the call and Groq. Needs a `GROQ_API_KEY`, permission to process meeting text there, and a check with a real call. |
 | Name alerts | Built with a keyword model on the server and tested with synthetic voices and a stand-in Bridge. Still open: a check in a real Bridge meeting with real voices, and permission of the organization to listen; mobile delivery provider and credentials for mobile alerts. In-app operational notifications already exist. |
 | Cloud rollout | Target host/account, API and frontend domains, SMTP settings, and a scheduled-call test with the scheduling computer off. |
 | Frontend | The separate React repository or deployed frontend; this checkout contains backend code only. Mobile UI acceptance cannot be verified here. |

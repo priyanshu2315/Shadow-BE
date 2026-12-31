@@ -1,15 +1,20 @@
+import { env } from "../config/env.js";
 import { logger } from "../config/logger.js";
 import * as callRepository from "../repositories/call.repository.js";
 import * as notificationRepository from "../repositories/notification.repository.js";
 import * as simulationRepository from "../repositories/simulation.repository.js";
 import * as summaryRepository from "../repositories/summary.repository.js";
+import * as transcriptRepository from "../repositories/transcript.repository.js";
+import * as userRepository from "../repositories/user.repository.js";
 import { AppError } from "../utils/app-error.js";
 import { formatDate } from "../utils/local-time.js";
 import * as accessService from "./access.service.js";
+import { bridge } from "./bridge.service.js";
 import { reasonLabel } from "./call-view.service.js";
 import * as clockService from "./clock.service.js";
 import * as queueService from "./queue.service.js";
 import * as realtimeService from "./realtime.service.js";
+import * as summaryAi from "./summary-ai.service.js";
 import * as summarySimulation from "./summary-simulation.service.js";
 
 const UNASSIGNED = "Unassigned";
@@ -95,19 +100,35 @@ function isPartial(call, connections) {
   return connections.length > 1 || joinedLate || leftEarly;
 }
 
+async function simulate(call) {
+  const settings = await simulationRepository.find(call.userId);
+  if (settings.summaryOutcome === "FAIL") throw new AppError(502, "Simulated summary failure", "SIMULATED_FAILURE");
+  return summarySimulation.summarize(call);
+}
+
+async function writeFromText(call) {
+  const [parts, user] = await Promise.all([transcriptRepository.list(call.id), userRepository.findById(call.userId)]);
+  const summary = await summaryAi.summarize(
+    { sentences: parts.map(({ text }) => text), names: user?.mentionNames },
+    { onStep: () => callRepository.touchSummary(call.id) },
+  );
+  return { ...summary, source: env.GROQ_MODEL };
+}
+
+const write = env.BRIDGE_MODE === "live" ? writeFromText : simulate;
+const AI_PROBLEMS = ["AI_LIMIT_REACHED", "AI_KEY_REFUSED", "AI_UNAVAILABLE"];
+
 export async function generate(callId) {
+  await bridge.waitForText(callId);
   const call = await callRepository.claimSummary(callId);
   if (!call) return;
   realtimeService.publish(call.userId, "summary.updated", { callId, status: "GENERATING" });
   try {
-    const [settings, connections, createdAt] = await Promise.all([
-      simulationRepository.find(call.userId),
+    const text = await write(call);
+    const [connections, createdAt] = await Promise.all([
       callRepository.listConnections(callId),
       clockService.now(call.userId),
     ]);
-    if (settings.summaryOutcome === "FAIL") throw new AppError(502, "Simulated summary failure", "SIMULATED_FAILURE");
-
-    const text = summarySimulation.summarize(call);
     const saved = await summaryRepository.saveReady({
       callId,
       userId: call.userId,
@@ -130,9 +151,15 @@ export async function generate(callId) {
       dedupeKey: `summary-ready:${callId}`,
     });
   } catch (error) {
+    if (error.code === "INSUFFICIENT_CONTENT") {
+      await callRepository.setSummaryStatus(callId, "GENERATING", "UNAVAILABLE", error.code);
+      realtimeService.publish(call.userId, "summary.updated", { callId, status: "UNAVAILABLE" });
+      return;
+    }
     // The call result stays as it is; only the summary failed.
     logger.error("Summary failed", error, { callId });
-    await callRepository.setSummaryStatus(callId, "GENERATING", "FAILED", "PROCESSING_FAILED");
+    const reason = AI_PROBLEMS.includes(error.code) ? error.code : "PROCESSING_FAILED";
+    await callRepository.setSummaryStatus(callId, "GENERATING", "FAILED", reason);
     realtimeService.publish(call.userId, "summary.updated", { callId, status: "FAILED" });
     await notifyOwner(call, {
       type: "SUMMARY_FAILED",

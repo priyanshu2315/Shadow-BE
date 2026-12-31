@@ -34,9 +34,12 @@ const REASONS = {
   SCHEDULE_CONFLICT: "Overlaps with another call",
   NOT_ADMITTED: "The call was never joined",
   CALL_NOT_HELD: "The call did not take place",
-  NO_CAPTIONS: "No permitted captions were available",
+  NO_CAPTIONS: "No text of the call was available",
   INSUFFICIENT_CONTENT: "Too little content to summarise",
   PROCESSING_FAILED: "The summary could not be created",
+  AI_LIMIT_REACHED: "The limit of the AI service is reached. Try again later",
+  AI_KEY_REFUSED: "The AI service refused the API key of this server",
+  AI_UNAVAILABLE: "The AI service did not answer. Try again later",
   DELETED_BY_USER: "You deleted this summary",
 };
 

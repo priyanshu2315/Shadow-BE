@@ -51,6 +51,7 @@ const env = {
   SESSION_TTL_HOURS: "168",
   EMAIL_DRIVER: "log",
   SECRET_STORE: "database",
+  GROQ_API_KEY: "",
   BRIDGE_MODE: "simulation",
   BRIDGE_REQUIRE_AGENT_CLAIM: "true",
   BRIDGE_REQUIRE_AGENT_NAME: "true",

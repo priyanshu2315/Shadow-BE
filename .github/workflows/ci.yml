@@ -40,7 +40,7 @@ jobs:
           image="${DOCKER_USERNAME:-local}/shadow-be"
           tags="sha-$GITHUB_SHA"
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
-            tags="$tags 06"
+            tags="$tags 07"
           fi
           # The migration image shares the repository: migrate-sha-<commit>, migrate-latest.
           {

@@ -50,7 +50,7 @@ export const changePassword = (userId, passwordHash, now, keepSessionId) =>
       data: { revokedAt: now },
     }),
     prisma.authToken.updateMany({
-      where: { userId, type: "RESET_PASSWORD", usedAt: null },
+      where: { userId, type: { in: ["RESET_PASSWORD", "EMAIL_LINK"] }, usedAt: null },
       data: { usedAt: now },
     }),
   ]);

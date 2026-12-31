@@ -61,6 +61,11 @@ const schema = z
     BRIDGE_MAX_CALLS: z.coerce.number().int().min(1).max(50).default(3),
     EXECUTION_ENABLED: flag.default(true),
 
+    // Without a key there are no AI summaries of live calls.
+    GROQ_API_KEY: z.string().optional(),
+    GROQ_MODEL: z.string().default("openai/gpt-oss-120b"),
+    GROQ_TOKENS_PER_MINUTE: z.coerce.number().int().min(6000).default(8000),
+
     BRIDGE_UI_FILE: z.string().optional(),
     // Only for the operator's browser checks.
     BRIDGE_TEST_AGENT_TOKEN: z.string().optional(),

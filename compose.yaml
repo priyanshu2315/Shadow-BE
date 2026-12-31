@@ -32,6 +32,7 @@ x-app: &app
     SMTP_PORT: ${SHADOW_SMTP_PORT:-587}
     SMTP_USER: ${SHADOW_SMTP_USER:-}
     SMTP_PASSWORD: ${SHADOW_SMTP_PASSWORD:-}
+    GROQ_API_KEY: ${SHADOW_GROQ_API_KEY:-}
     BRIDGE_MODE: live
     BRIDGE_ORIGIN: https://bridge-beta.vayuz.com
     BRIDGE_MEETING_LINKS: https://bridge-beta.vayuz.com/room?roomId={code}

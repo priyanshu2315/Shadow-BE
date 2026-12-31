@@ -14,3 +14,4 @@
 !scripts/check-deployment.js
 !scripts/install-models.js
 !scripts/check-mentions.js
+!scripts/check-summary.js

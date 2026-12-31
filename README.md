@@ -64,7 +64,7 @@ The check expects sign-in on `https://bridge-beta.vayuz.com` in a single tab. If
 
 ## Name alerts
 
-When somebody says the name of a user in a live call, Shadow leaves the call, tells the user in the app, as a desktop alert and by email, and joins again after the time set in the schedule. It also emails the result when a call is over. The emails need `EMAIL_DRIVER=smtp`, and their links use `FRONTEND_URL`. A small speech model on the server compares the meeting sound with the names from the user's settings. No audio is saved or leaves the server. The call page, the alert and the email say which name matched and how it was heard.
+When somebody says the name of a user in a live call, Shadow leaves the call, tells the user in the app, as a desktop alert and by email, and joins again after the time set in the schedule. It also emails the result when a call is over. The emails need `EMAIL_DRIVER=smtp`, and their links use `FRONTEND_URL`. A link signs the user in for 24 hours without a password, so whoever has the email can open the account; changing the password ends all links. Use HTTPS. A small speech model on the server compares the meeting sound with the names from the user's settings. No audio is saved or leaves the server. The call page, the alert and the email say which name matched and how it was heard.
 
 - Install the model once with `npm run models:install -- name-spotter` (17.6 MB download, 5 MB on disk). The Docker image already contains it.
 - Try a name on your own recording (WAV, mono, 16 bit, 16,000 Hz): `npm run mentions:check -- recording.wav "Priyanshu"`.
@@ -79,6 +79,15 @@ In every live call Shadow writes down what is said and shows it on the call page
 - The worker needs about 830 MB more memory from its first call on. Speech takes about 0.4 seconds of one core per second. Two calls share one queue, so their text can arrive later but is not lost, unless more than 5 minutes are waiting.
 - Names and mixed languages are often written wrong. The text does not say who is speaking. While Shadow is out of the call after a mention, nothing is written.
 - The people in the meeting must know that it is written down. Make sure that your organization allows it.
+
+## AI summaries
+
+After a live call with "Generate AI summary" on, the worker sends the text of the call to [Groq](https://console.groq.com) and saves the summary. It sends only the text and the names from the name alerts: no sound, email address, link or meeting name.
+
+- Create a key at <https://console.groq.com/keys> and set `GROQ_API_KEY` for the API **and** the worker. Never commit it. Test it with `npm run summary:check`, which sends a short invented meeting. Without a key, or without the model of the call text, the switch is not available.
+- `GROQ_TOKENS_PER_MINUTE` (default 8000) is the limit of your plan, input and output together. A text that does not fit into one request is summarised in parts that are then combined, about one request per minute. An hour of talking takes about 4 minutes.
+- When the limit of the day is reached, the summary fails and the user can try again later. All users share the limits of the key.
+- Switch on Zero Data Retention in the Data Controls of Groq, and make sure that your organization allows sending the text of its meetings.
 
 ## Hosted database and Redis
 
@@ -125,7 +134,6 @@ Good to know:
 ## What is not built
 
 - **Cloud execution verification.** The user has confirmed the real Bridge agent name; automated live-mode tests use a stand-in website (`tests/fake-bridge.js`). Scheduled execution on a cloud host still needs the test in PRODUCT.md section 11.
-- **AI summaries.** The text of live calls is saved, but it is not sent to an AI service yet. Simulation shows fixed sample texts; in live mode summaries are unavailable.
 - **Mobile notifications.** They need a delivery channel.
 - **Provisioned cloud host.** Docker, Compose, preflight checks and a [deployment runbook](docs/DEPLOYMENT.md) are included. A target host, domains and production SMTP settings still need to be supplied.
 - **Google Secret Manager** (`SECRET_STORE=gcp`) is written but was never run against a real Google project.

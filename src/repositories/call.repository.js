@@ -298,6 +298,10 @@ export async function setSummaryStatus(id, from, summaryStatus, summaryReason = 
   return count === 1;
 }
 
+// Says "still working", so maintenance does not start the same summary again.
+export const touchSummary = (id) =>
+  prisma.call.updateMany({ where: { id, summaryStatus: "GENERATING" }, data: { updatedAt: new Date() } });
+
 export const listPendingSummaries = (userId) =>
   prisma.call.findMany({
     where: { ...(userId && { userId }), summaryStatus: "PENDING", status: { in: ["COMPLETED", "FAILED"] } },

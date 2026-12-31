@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import { env } from "../config/env.js";
+import { limits } from "../config/limits.js";
 import * as authTokenRepository from "../repositories/auth-token.repository.js";
 import * as sessionRepository from "../repositories/session.repository.js";
 import * as userRepository from "../repositories/user.repository.js";
@@ -15,8 +16,8 @@ const unauthenticated = () => new AppError(401, "Please sign in again.", "UNAUTH
 // Checked for unknown emails too, so both answers take the same time.
 const decoyHash = await hashPassword("not a real password");
 
-async function startSession(user) {
-  const session = await sessionRepository.create(user.id, new Date(Date.now() + env.SESSION_TTL_HOURS * HOUR));
+async function startSession(user, ttlMs = env.SESSION_TTL_HOURS * HOUR) {
+  const session = await sessionRepository.create(user.id, new Date(Date.now() + ttlMs));
   const token = jwt.sign(
     { sub: user.id, sid: session.id, exp: Math.floor(session.expiresAt.getTime() / 1000) },
     env.JWT_SECRET,
@@ -44,6 +45,15 @@ export async function login({ email, password }) {
     throw new AppError(403, "Confirm your email address before signing in.", "EMAIL_NOT_VERIFIED");
   }
   return { user, ...(await startSession(user)) };
+}
+
+// The link in an email about a call signs in without a password. It works until it expires or the
+// password changes, and its session is shorter than a normal one.
+export async function loginByEmailLink(token) {
+  const userId = await authTokenRepository.findUserId(hashToken(token), "EMAIL_LINK", new Date());
+  const user = userId && (await userRepository.findById(userId));
+  if (!user || user.disabledAt) throw new AppError(400, "This link has expired. Please sign in.", "INVALID_TOKEN");
+  return { user, ...(await startSession(user, limits.emailLinkTtlMs)) };
 }
 
 // Runs on every request, so a signed-out session or a disabled account is refused at once.

@@ -1,6 +1,8 @@
+import { limits } from "../config/limits.js";
 import * as auditRepository from "../repositories/audit.repository.js";
 import * as notificationRepository from "../repositories/notification.repository.js";
 import { withUserLock } from "../repositories/transaction.repository.js";
+import { bridge } from "./bridge.service.js";
 import * as callEmailService from "./call-email.service.js";
 import * as queueService from "./queue.service.js";
 import * as realtimeService from "./realtime.service.js";
@@ -33,7 +35,7 @@ export async function runChange(userId, now, work) {
   for (const payload of schedules.values()) realtimeService.publish(userId, "schedule.updated", payload);
   for (const payload of notifications) realtimeService.publish(userId, "notification.created", payload);
   await Promise.all([
-    ...summaries.map((callId) => queueService.enqueue("summary", { callId })),
+    ...summaries.map((callId) => queueService.enqueue("summary", { callId }, bridge.holdsSessions ? { delay: limits.summaryDelayMs } : {})),
     ...results.map(callEmailService.queueResult),
   ]);
   return result;

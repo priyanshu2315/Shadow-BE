@@ -1,6 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { openBrowser } from "../config/browser.js";
 import { env } from "../config/env.js";
+import * as groq from "../config/groq.js";
 import { limits } from "../config/limits.js";
 import { logger } from "../config/logger.js";
 import * as callRepository from "../repositories/call.repository.js";
@@ -64,13 +65,20 @@ async function closeBrowser(session) {
 }
 
 // The last sentences are written after Shadow has left, so leaving never waits for them.
-const unfinishedTexts = new Set();
+const unfinishedTexts = new Map();
 
-function finishText({ transcript, onTextSaved }) {
+function finishText({ callId, transcript, onTextSaved }) {
   if (!transcript) return;
   const work = transcript.finish().then(onTextSaved).catch(() => {});
-  unfinishedTexts.add(work);
+  unfinishedTexts.set(work, callId);
   work.finally(() => unfinishedTexts.delete(work));
+}
+
+// Waits until this worker has left the call and has saved all of its text.
+export async function waitForText(callId) {
+  const isOpen = () => sessions.has(callId) || [...unfinishedTexts.values()].includes(callId);
+  const end = Date.now() + limits.textWaitMs;
+  while (isOpen() && Date.now() < end) await delay(500);
 }
 
 async function endSession(callId) {
@@ -244,7 +252,7 @@ export async function shutdown() {
       await deliver(session).catch(() => {});
     }),
   );
-  await within(8000, Promise.all(unfinishedTexts)).catch(() => {});
+  await within(8000, Promise.all(unfinishedTexts.keys())).catch(() => {});
 }
 
 // ---------- During the call ----------
@@ -357,12 +365,17 @@ async function watch() {
 
 // ---------- What is offered ----------
 
-export const hasCaptions = async () => false;
+// Whether a summary can be written after a call.
+export const hasCaptions = async () => transcriber.isAvailable() && groq.isConfigured;
 
 export const capabilities = Object.freeze({
   microphone: { available: false, reason: "A cloud assistant cannot use your computer's microphone." },
   camera: { available: false, reason: "A cloud assistant cannot use your computer's camera." },
-  summary: { available: false, reason: "AI summaries are not connected yet. The full text of a call is on its page." },
+  summary: !transcriber.isAvailable()
+    ? { available: false, reason: "The speech model for the call text is not installed on this server." }
+    : !groq.isConfigured
+      ? { available: false, reason: "No AI service is connected yet. The full text of a call is on its page." }
+      : { available: true, reason: null },
   transcript: transcriber.isAvailable()
     ? { available: true, reason: null }
     : { available: false, reason: "The speech model for the call text is not installed on this server." },

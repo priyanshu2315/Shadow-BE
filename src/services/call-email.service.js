@@ -1,8 +1,11 @@
 import { env } from "../config/env.js";
+import { limits } from "../config/limits.js";
 import { mailer } from "../config/mailer.js";
+import * as authTokenRepository from "../repositories/auth-token.repository.js";
 import * as callRepository from "../repositories/call.repository.js";
 import * as userRepository from "../repositories/user.repository.js";
 import { formatClockTime, formatDate, formatTimeRange } from "../utils/local-time.js";
+import { createLinkToken, hashToken } from "../utils/token.js";
 import { describeMatch, reasonLabel } from "./call-view.service.js";
 import * as queueService from "./queue.service.js";
 
@@ -16,12 +19,25 @@ const enqueue = (name, data) => env.BRIDGE_MODE === "live" && queueService.enque
 export const queueMention = (callId, rejoinAt) => enqueue("mention-email", { callId, rejoinAt });
 export const queueResult = (callId) => enqueue("result-email", { callId });
 
-const send = (user, call, { subject, text, ...more }) =>
+// Opens the call and signs the user in, so it works at once on a phone. The browser does not send
+// the part behind # to a web server, so the token reaches no access log.
+async function createLink(user, call) {
+  const token = createLinkToken();
+  await authTokenRepository.create({
+    userId: user.id,
+    type: "EMAIL_LINK",
+    tokenHash: hashToken(token),
+    expiresAt: new Date(Date.now() + limits.emailLinkTtlMs),
+  });
+  return `${env.FRONTEND_URL.replace(/\/$/, "")}/calls/${call.id}#signin=${token}`;
+}
+
+const send = async (user, call, { subject, text, ...more }) =>
   mailer.sendMail({
     from: env.EMAIL_FROM,
     to: user.email,
     subject,
-    text: `${text}\n\nOpen the call in Shadow:\n${env.FRONTEND_URL.replace(/\/$/, "")}/calls/${call.id}`,
+    text: `${text}\n\nOpen the call in Shadow:\n${await createLink(user, call)}\n\nThis link signs you in without a password for 24 hours. Do not forward this email.`,
     ...more,
   });
 

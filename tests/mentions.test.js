@@ -9,12 +9,14 @@ import { runStep } from "../src/services/call-execution.service.js";
 import { sendMention, sendResult } from "../src/services/call-email.service.js";
 import { closeAttempt, closeByUser, closeUnheld } from "../src/services/call-outcome.service.js";
 import { describeMatch } from "../src/services/call-view.service.js";
+import { changePassword } from "../src/repositories/user.repository.js";
 import { createSpotter, isAvailable, SAMPLE_RATE, toKeywords } from "../src/services/name-spotter.service.js";
 import { isAvailable as canWriteText } from "../src/services/transcriber.service.js";
 import { soundsLike } from "../src/utils/name-sounds.js";
+import { createLinkToken, hashToken } from "../src/utils/token.js";
 import { splitIntoPieces } from "../src/utils/word-pieces.js";
 import { AGENT_TOKEN, browsers, openFakeRoom } from "./fake-bridge.js";
-import { createUser, prisma, stop } from "./helpers.js";
+import { createUser, prisma, request, stop } from "./helpers.js";
 
 // The recordings are synthetic voices. "priyanshu" says: I think Priyanshu can take this task.
 // "other-names" says: Priyanka, could you share the design with Himanshu and Divyanshu?
@@ -168,6 +170,14 @@ test("every mention: Shadow leaves, tells the user and joins again after the cho
     const [email] = send.mock.calls[0].arguments;
     assert.equal(email.to, user.email);
     assert.match(email.text, /Matched “Priyanshu”/);
+    const [, path, token] = email.text.match(/localhost:5173(\/calls\/[^#]+)#signin=([0-9a-f]{64})\n/);
+    assert.equal(path, `/calls/${id}`);
+    // The link opens this account, more than once.
+    for (const _ of [1, 2]) {
+      const session = await request("POST", "/auth/email-link", { body: { token } });
+      assert.equal(session.user.id, user.id);
+      assert.equal((await request("GET", `/calls/${id}`, { token: session.token })).id, id);
+    }
     assert.match(email.text, new RegExp(`joins again at .+/calls/${id}`, "s"));
     assert.ok(!JSON.stringify(email).includes("bridge.example.com"));
 
@@ -260,4 +270,26 @@ test("without names Shadow never leaves, and hears the call only to write its te
   const type = await page.evaluate(() => typeof globalThis.shadowHear);
   await leave(started);
   assert.equal(type, canWriteText() ? "function" : "undefined");
+});
+
+test("a sign-in link stops working when it expires, the password changes or the account is unknown", async () => {
+  const user = await createUser({ connected: false });
+  const add = async (expiresAt) => {
+    const token = createLinkToken();
+    await prisma.authToken.create({ data: { userId: user.id, type: "EMAIL_LINK", tokenHash: hashToken(token), expiresAt } });
+    return token;
+  };
+  const open = (token, status) => request("POST", "/auth/email-link", { body: { token }, status });
+  const valid = await add(new Date(Date.now() + MINUTE));
+  const { expiresAt } = await open(valid);
+  assert.ok(Date.parse(expiresAt) <= Date.now() + 24 * 60 * MINUTE);
+  assert.equal((await open(await add(new Date(Date.now() - 1)), 400)).code, "INVALID_TOKEN");
+  assert.equal((await open(createLinkToken(), 400)).code, "INVALID_TOKEN");
+  // A link of another kind signs nobody in.
+  await prisma.authToken.updateMany({ where: { tokenHash: hashToken(valid) }, data: { type: "VERIFY_EMAIL" } });
+  await open(valid, 400);
+  await prisma.authToken.updateMany({ where: { tokenHash: hashToken(valid) }, data: { type: "EMAIL_LINK" } });
+
+  await changePassword(user.id, "unused hash", new Date());
+  await open(valid, 400);
 });
