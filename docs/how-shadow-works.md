@@ -1,6 +1,6 @@
 # How Shadow works
 
-Shadow sends an assistant to your Bridge meetings. You plan a meeting once. At the right time, Shadow opens a browser on a server, enters the meeting for you with the microphone and camera off, and leaves at the end. Your own laptop can be closed.
+Shadow sends an assistant to your Bridge meetings. You plan a meeting once. At the right time, Shadow opens a browser on a server, enters the meeting for you with the microphone and camera off, and leaves at the end. While it is there, it listens for your name and writes down what is said. Afterwards it can give you a short summary. Your own laptop can be closed.
 
 **Our example:** a "Daily standup" on Bridge, every weekday from 10:00 to 10:30.
 
@@ -21,10 +21,16 @@ Shadow sends an assistant to your Bridge meetings. You plan a meeting once. At t
  4.                 10:00     opens a hidden browser ----------------> enters the meeting
 
  5.                 to 10:30  looks at the page every 2 seconds -----> still inside?
+                              listens and writes down the text <------ sound of the meeting
 
- 6.                 10:30     leaves and closes the browser ---------> assistant is gone
+ 6.                 10:12     hears your name and leaves ------------> assistant is gone
+    You get an email <------- "Somebody said your name"
+                    10:14     comes back ----------------------------> enters again
 
- 7. See the result <--------- "Call completed"
+ 7.                 10:30     leaves and closes the browser ---------> assistant is gone
+
+ 8. See the result <--------- "Call completed", the full text
+                              and the AI summary
 ```
 
 ## 2. Who does what
@@ -35,7 +41,7 @@ Shadow has three parts that run all the time. Think of a small office:
 |---|---|---|
 | **API** | The reception desk | Talks to you. Takes your token and your plans, and shows you the results. |
 | **Redis** | The alarm clock and the message tray | Holds short tasks until their exact time, then hands them to the worker. Also carries news back to your screen. |
-| **Worker** | The person who goes to the meeting | Works in the background. Opens the browser, enters, watches and leaves. |
+| **Worker** | The person who goes to the meeting | Works in the background. Opens the browser, enters, watches, listens and leaves. It also gets the summary written. |
 
 ```
  you <--> API --> saved plan --> worker <--> hidden browser <--> Bridge
@@ -113,7 +119,7 @@ A server has no screen, but it can still run a browser. Shadow uses **Chromium**
 | Rule | Why |
 |---|---|
 | Every meeting gets its own new browser | Accounts never mix, and closing it deletes everything inside |
-| No real microphone, camera or sound | The assistant cannot be heard or seen on video |
+| No real microphone or camera | The assistant cannot be heard or seen on video. It can only listen |
 | The page can only stay on the Bridge website | The token is not taken to another website |
 | Only a few browsers run at the same time | Each one needs a lot of server memory |
 
@@ -128,41 +134,91 @@ The worker reads the Bridge page every 2 seconds and reacts:
 | The host refuses or removes it | Leaves and does **not** come back. A person decided this. |
 | The page is unclear for 10 seconds | Counts it as a lost connection: closes the browser and tries again after 30 seconds |
 | The second try is also needed | Waits 60 seconds and tries one last time. Then it gives up and tells you. |
-| Somebody says your name | Leaves, emails you and comes back after the time you chose (2 minutes unless you change it). This happens every time |
+| Somebody says your name | Leaves, emails you and comes back after the time you chose (2 minutes unless you change it). This happens every time. See section 7 |
 | You click "Leave now" in Shadow | Leaves within about 2 seconds |
 | The planned end is reached (10:30) | Leaves, even if other people are still talking |
 
-## 7. After the meeting
+## 7. How it listens
+
+The worker gets a copy of the meeting sound from the hidden browser. Two small programs on the server use it. They are called **speech models**, and each has one job:
+
+```
+                            +--> model 1: "Was that your name?" --> leave, email you, come back
+ sound of the meeting ------+
+                            +--> model 2: "What was said?" ------> full text on the call page
+```
+
+**When somebody says your name:**
+
+```
+ 10:12:00   model 1 hears "Priyanshu"
+            Shadow leaves the meeting and tells you in the app and by email
+            you open the link in the email: you are signed in and see the call
+
+ 10:14:00   Shadow comes back by itself. If you clicked "Leave now", it stays out.
+```
+
+- **You choose the names** in Settings, up to five. Add another spelling if Shadow misses your name.
+- **You choose the time** in "Join again after" when you plan the meeting. If the meeting ends first, Shadow does not come back.
+- **You can see why it left.** The call page shows which name matched and how it was heard.
+- **Keep the email to yourself.** For 24 hours, anyone with its link can open your account.
+
+**The full text** appears on the call page while the meeting runs. It is written by a computer, so names and words can be wrong. It does not say who is speaking, and nothing is written while Shadow is away.
+
+**What is kept?** Only the text. The sound is never saved and never leaves the server. If you delete a call, its text is deleted too.
+
+## 8. After the meeting
 
 1. The browser is closed.
 2. Shadow saves the result: completed, failed or skipped, with the reason and how long the assistant was connected.
-3. The news goes from the worker, through Redis, to the API and then to your screen. You do not need to refresh the page.
-4. The plan is ready for tomorrow's standup.
+3. The news goes from the worker, through Redis, to the API and then to your screen. You do not need to refresh the page. You also get an email if you asked for it.
+4. The summary is written (see below). "Generate AI summary" is on for every new plan, unless you switch it off or the server has no Groq key.
+5. The plan is ready for tomorrow's standup.
 
-## 8. What if something breaks?
+**How the summary is made:**
+
+```
+ full text of the call --> Groq (an AI service on the internet) --> summary on your screen
+```
+
+- The summary has an overview, the discussion points, the decisions, the tasks and what was said about you.
+- Groq gets the text and the names from your Settings. It does not get the sound, your email address, the meeting name or the link, unless somebody says them in the meeting.
+- Groq allows only a certain amount of text per minute. A long text is sent in parts, so a meeting of one hour takes about 4 minutes.
+- **You do not want a summary?** Switch off "Generate AI summary" when you plan the meeting. Then the text does not go to Groq.
+- **The summary was off, but you need it?** Open the call and click **Create summary**. Shadow uses the saved text.
+- There is no summary if almost nothing was said (fewer than 20 words), and none by itself if the call was shorter than a minute.
+
+## 9. What if something breaks?
 
 | What stops | What happens |
 |---|---|
 | Your laptop or browser | Nothing changes. Shadow does not need it. |
 | The API | You cannot open the app, but the worker still goes to the meetings. |
 | The worker | You can still make plans, but nobody joins. If it stops during a meeting, it goes back in after it restarts, if the meeting is still on. |
+| The whole server | Nobody joins. If it is back within 5 minutes after the start, Shadow joins late. So start the server well before a meeting, and let it run for some time afterwards, so the summary can be finished. |
+| Groq, or its limit is reached | The call and its text are safe. Only the summary fails, and you can click **Try again** later. |
 | Redis | No new meeting starts until it is back. Your plans are safe, because they are not kept in Redis. An assistant that is already in a meeting still leaves on time. |
 
-## 9. What Shadow does not do yet
+## 10. What Shadow does not do yet
 
-- **It does not listen, record or write summaries of real meetings.** The assistant is only present. The demo version shows sample summaries, not real ones.
+- **It understands only English well.** Names and sentences in other languages are often written wrong.
+- **It does not know who is speaking.** The text has times, but no speaker names.
 - **It does not speak or answer** for you.
-- **It needs a computer that is always on.** "Your laptop can be closed" is true only when Shadow runs on a server, not on that laptop. The files for this are ready, but the server is not set up yet.
+- **It needs a server that is on during your meetings.** "Your laptop can be closed" is true only when Shadow runs on a server, not on that laptop. The server may be off between meetings, but it must run when one starts.
 - **It can be in only one meeting at a time for each user.**
 - **It cannot always tell why a meeting ended.** If the host ends the meeting early, the result can say "Removed by host".
 
-## 10. Explain it in one minute
+**Before you use it in real meetings:** the people in the meeting must know that a computer listens and writes down what they say, and that the text goes to Groq if the summary is on. Ask your company if this is allowed.
+
+## 11. Explain it in one minute
 
 > "Shadow attends Bridge meetings for you. First you give it a token, which is like an entry card. Shadow tests it by really signing in to Bridge in a hidden browser, and then it locks the token away.
 >
 > Then you plan your meeting. A background program, the worker, checks every 15 seconds what is coming up. Redis works as the alarm clock and wakes it at the exact second.
 >
-> The worker then opens a hidden browser on the server, signs in with your token and opens the meeting link, with the microphone and camera off. It checks the page every 2 seconds. If the connection drops, it tries to come back. At the planned end it leaves, and you see the result in the app."
+> The worker then opens a hidden browser on the server, signs in with your token and opens the meeting link, with the microphone and camera off. It checks the page every 2 seconds. If the connection drops, it tries to come back.
+>
+> It also listens. If somebody says your name, it leaves, emails you and comes back a little later. Everything that is said becomes text on the call page. At the planned end it leaves, and an AI service can turn the text into a short summary."
 
 **Questions people often ask**
 
@@ -171,6 +227,8 @@ The worker reads the Bridge page every 2 seconds and reacts:
 | Does my laptop need to be on? | No, as long as Shadow runs on a server. |
 | Does it need my password? | No, only a token. |
 | Can other people see it? | Yes, it is in the participant list like everyone else. |
-| Can it hear or record us? | It does not record or read what people say. |
+| Can it hear or record us? | It hears the meeting and saves what is said as text. It never saves the sound. |
+| Does our text leave the server? | Only if "Generate AI summary" is on, or somebody clicks "Create summary". Then the text goes to Groq. |
+| Why did it leave the meeting? | Open the call. It shows the reason and, if it heard a name, which one. |
 | Is Redis the place where plans are saved? | No. Redis only holds alarms and messages for a short time. |
 | What if I change the time? | The worker reads the newest plan every time, so it follows the change. |

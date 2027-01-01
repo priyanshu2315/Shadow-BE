@@ -5,6 +5,7 @@ Backend for scheduling Bridge meetings that a cloud assistant attends, with one 
 **Simulation** is the default for the API and worker. **Live** uses a dedicated Bridge agent token in a temporary Chromium browser. The user has confirmed that Bridge displays the agent name. See [Live mode](#live-mode) and [release status](docs/RELEASE_STATUS.md) for the remaining integration checks.
 
 - What it does: [docs/PRODUCT.md](docs/PRODUCT.md) (working name there: MeetPilot)
+- How it works, in simple words: [docs/how-shadow-works.md](docs/how-shadow-works.md)
 - How the code is organised: [docs/BACKEND_ARCHITECTURE.md](docs/BACKEND_ARCHITECTURE.md)
 - For the frontend: [docs/FRONTEND_API.md](docs/FRONTEND_API.md)
 - [Bridge browser setup and test procedure](docs/BRIDGE_CHANGES.md)
