@@ -32,7 +32,7 @@ export const limits = Object.freeze({
   sessionLostMs: 60 * SECOND,
   credentialChecksPerWindow: 10,
   // After a mention Shadow leaves and joins again. The old browser needs up to 9 seconds to leave.
-  rejoinSeconds: { min: 10, max: 7200, default: 120 },
+  rejoinSeconds: { min: 10, max: 7200, default: 60 },
 
   // Summaries
   staleSummaryMs: 10 * MINUTE,

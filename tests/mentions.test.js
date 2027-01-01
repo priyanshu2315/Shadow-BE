@@ -255,7 +255,7 @@ test("the time until Shadow joins again is saved with the schedule", async () =>
   const input = { startDate: "2027-03-01", meetingUrl: "https://bridge.example.com/room?roomId=abc" };
   for (const wrong of [0, 9, 7201, 30.5, "60"]) await user.create({ ...input, rejoinAfterSeconds: wrong }, 400);
   const schedule = await user.create(input);
-  assert.equal(schedule.rejoinAfterSeconds, 120);
+  assert.equal(schedule.rejoinAfterSeconds, 60);
   const changed = await user.api("PATCH", `/schedules/${schedule.id}`, { rejoinAfterSeconds: 75 });
   assert.equal(changed.rejoinAfterSeconds, 75);
   assert.equal((await user.api("GET", `/schedules/${schedule.id}/duplicate`)).rejoinAfterSeconds, 75);
