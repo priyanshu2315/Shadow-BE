@@ -23,7 +23,7 @@ For the temporary development preview (`NODE_ENV=development`), paste your own t
 
 Use Inspect Element on the approved test pages. Record stable CSS selectors in a local JSON file, for example `.tmp/bridge-ui.json`. Set `BRIDGE_UI_FILE=.tmp/bridge-ui.json` for the check, API and worker. A deployed host can use an absolute path to a mounted file. The file contains only selectors and the account path. See [the test fixture](../tests/bridge-ui.json) for the format. Its selectors apply only to the offline test website.
 
-Use each selector only when it matches one visible element in that state. Prefer stable IDs, roles with attributes, or state-specific accessible labels. Scope participant information to the current user. Avoid selectors derived from names, room IDs, tokens, chat content or other participants. Use comma-separated CSS alternatives if controls move between views.
+Use each selector only when it matches one visible element in that state. A control that Bridge only fades out (opacity 0), as it does during a screen share, still counts as visible. Prefer stable IDs, roles with attributes, or state-specific accessible labels. Scope participant information to the current user. Avoid selectors derived from names, room IDs, tokens, chat content or other participants. Use comma-separated CSS alternatives if controls move between views.
 
 | JSON field | What it should match |
 | --- | --- |

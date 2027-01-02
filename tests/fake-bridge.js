@@ -70,6 +70,8 @@ const app = (code) => `
         if (room.speech && room.state === "joined" && !hasSpoken) { hasSpoken = true; speak(room.speech); }
         if (JSON.stringify(room) === previous) return;
         previous = JSON.stringify(room);
+        // Like the real Bridge while somebody shares a screen and the mouse does not move.
+        root.style.opacity = room.isFaded ? 0 : 1;
         if (direct && room.state === "removed") { location.href = "/"; return; }
         root.innerHTML = '<span class="account">' + (room.identifier || "AGENT1001") + '</span>' +
           (room.shownAs === "assistant" ? '<span class="agent">Agent</span>' : '') +

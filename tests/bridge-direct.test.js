@@ -63,6 +63,19 @@ test("enters by opening the room and stays while its name tile is not drawn", as
   assert.equal((await find(started.id)).reason, "USER_LEFT");
 });
 
+test("stays while Bridge fades its controls during a screen share", async () => {
+  const started = await startCall();
+  started.room.isFaded = true;
+  // Longer than `unclearStateMs`, after which the connection would count as lost.
+  await delay(14_000);
+  const call = await find(started.id);
+  assert.deepEqual([call.status, call.reconnectAttempts, call.connections.length, started.room.joins], ["IN_PROGRESS", 0, 1, 1]);
+  // A switched-on microphone is still noticed.
+  started.room.microphone = "on";
+  assert.equal((await untilStatus(started.id, "FAILED")).reason, "MEDIA_UNCONFIRMED");
+  await until(() => started.room.people === 0 && browsers.size === 0, "the room is empty");
+});
+
 test("leaves at once when its name does not say Agent", async () => {
   for (const name of ["Test User", "Agentha User", ""]) {
     const { call, room } = await startCall({ name });

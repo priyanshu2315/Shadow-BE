@@ -82,10 +82,12 @@ export async function readStatus(page) {
   if (!ui || !trusted(new URL(page.url()))) return null;
   const status = await within(5000, page.evaluate(({ ui, origin }) => {
     if (globalThis.location.origin !== origin) return null;
+    // Opacity does not count: while somebody shares a screen, Bridge fades its call controls until
+    // the mouse moves. They are still there and still tell the truth.
     function visible(selector) {
       if (!selector) return null;
       const matches = [...globalThis.document.querySelectorAll(selector)].filter((node) =>
-        node.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && node.getClientRects().length);
+        node.checkVisibility({ visibilityProperty: true }) && node.getClientRects().length);
       return matches.length === 1 ? matches[0] : null;
     }
     // An avatar has no text; its title holds the name. Bridge may hide its header during a call.
