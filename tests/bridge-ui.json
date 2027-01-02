@@ -8,6 +8,8 @@
   "waiting": ".waiting",
   "microphoneOff": ".mic-off",
   "cameraOff": ".cam-off",
+  "turnCameraOff": ".cam-on",
+  "turnCameraOn": ".cam-off",
   "denied": ".denied",
   "removed": ".removed",
   "ended": ".ended",

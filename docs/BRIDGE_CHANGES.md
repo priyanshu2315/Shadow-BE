@@ -2,7 +2,7 @@
 
 Shadow uses Playwright Chromium on the API host for token checks and on the worker host for calls. No password, OTP, Bridge code change, extra query parameter or separate Bridge API is used. The worker seeds local storage under `authToken` on the configured Bridge origin before the page loads. Each check or call gets a fresh browser. Closing it discards that browser's storage. For unattended scheduling, Shadow keeps the submitted token in the existing encrypted secret store until replacement or disconnection.
 
-The browser sets `micEnabled` and `videoEnabled` to the string `"false"` in Bridge local storage before each page loads and restores both if they change. It denies device access and also checks the visible muted indicators before joining and throughout the call.
+By default the browser sets `micEnabled` and `videoEnabled` to the string `"false"` in Bridge local storage before each page loads and restores both if they change. With a selected [photo gallery](PHOTO_AVATAR.md), only `videoEnabled` is `"true"` and a generated photo track supplies video. Physical device access remains denied. The worker checks the selected media state before joining and throughout the call.
 
 Chromium has automated coverage against the local test site. On 28 December 2026 the user confirmed that Bridge displays the agent with its name. The current local controls are in `.tmp/bridge-ui.json`. Cloud scheduling, media and departure checks remain separate; see [release status](RELEASE_STATUS.md) and [deployment](DEPLOYMENT.md).
 

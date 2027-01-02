@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { env } from "../config/env.js";
+import { expectsPhotoVideo } from "../config/photo-video.js";
 import { within } from "../utils/within.js";
 import { findCode } from "./meeting-link.service.js";
 
@@ -24,7 +25,7 @@ const controls = z.strictObject({
   agent: selector.optional(), participantName: selector.optional(),
   join: selector, leave: selector, joined: selector, waiting: selector,
   microphoneOff: selector, cameraOff: selector,
-  muteMicrophone: selector.optional(), turnCameraOff: selector.optional(),
+  muteMicrophone: selector.optional(), turnCameraOff: selector.optional(), turnCameraOn: selector.optional(),
   denied: selector.optional(), removed: selector.optional(), ended: selector.optional(),
   notFound: selector, reconnecting: selector.optional(),
 }).refine((ui) => Boolean(ui.agent) !== Boolean(ui.participantName))
@@ -84,7 +85,7 @@ const open = async (page, url) => {
 // One snapshot so that the controls cannot come from different stages of navigation.
 export async function readStatus(page) {
   if (!ui || !trusted(new URL(page.url()))) return null;
-  const status = await within(5000, page.evaluate(({ ui, origin }) => {
+  const status = await within(5000, page.evaluate(({ ui, origin, photoVideo }) => {
     if (globalThis.location.origin !== origin) return null;
     // Opacity does not count: while somebody shares a screen, Bridge fades its call controls until
     // the mouse moves. They are still there and still tell the truth.
@@ -117,10 +118,12 @@ export async function readStatus(page) {
       shownAs: ui.participantName ? label : visible(ui.agent) ? "assistant" : "unknown",
       microphone: globalThis.localStorage.getItem("micEnabled") === "false" && visible(ui.microphoneOff)
         ? "off" : visible(ui.muteMicrophone) ? "on" : "unknown",
-      camera: globalThis.localStorage.getItem("videoEnabled") === "false" && visible(ui.cameraOff)
+      camera: (photoVideo || globalThis.localStorage.getItem("videoEnabled") === "false") && visible(ui.cameraOff)
         ? "off" : visible(ui.turnCameraOff) ? "on" : "unknown",
+      photoVideo,
+      photoVideoReady: photoVideo && globalThis.shadowPhotoVideoStatus?.().ready === true,
     };
-  }, { ui, origin: env.BRIDGE_ORIGIN }));
+  }, { ui, origin: env.BRIDGE_ORIGIN, photoVideo: expectsPhotoVideo(page) }));
   // Such a Bridge shows no closing screen. It sends a removed or refused participant to another page.
   if (status && entersOnOpen && !findCode(new URL(page.url()))) status.room = "left";
   return status;
@@ -168,26 +171,33 @@ export function findRoomProblem(page, status, meetingUrl, identifier, isAdmitted
   // Before admission this Bridge shows neither the name tile nor the media controls.
   if (entersOnOpen && ["ready", "waiting"].includes(status.room)) return null;
   if (mustShowAgent && status.shownAs !== "assistant" && !(mayBeMissing && status.shownAs === "unknown")) return "ASSISTANT_NOT_SHOWN";
-  if (status.microphone !== "off" || status.camera !== "off") return "MEDIA_UNCONFIRMED";
+  const cameraConfirmed = expectsPhotoVideo(page)
+    ? status.camera === "on" && status.photoVideoReady
+    : status.camera === "off";
+  if (status.microphone !== "off" || !cameraConfirmed) return "MEDIA_UNCONFIRMED";
   return null;
 }
 
 // Something is missing but nothing is wrong, for example while Bridge is still drawing the room.
 export const isStillLoading = (status) =>
   entersOnOpen && status.account !== "signed-out" && !isWrongName(status) &&
-  status.microphone !== "on" && status.camera !== "on";
+  status.microphone !== "on" && (status.photoVideo || status.camera !== "on");
 
 const closed = {
   "not-found": "INVALID_LINK", ended: "INVALID_LINK",
   denied: "ADMISSION_DENIED", removed: "ADMISSION_DENIED", left: "ADMISSION_DENIED",
 };
 
-// Only click a verified, state-specific "turn off" control. Never toggle blindly.
+// Only click state-specific controls: mute audio, and select the intended video state.
 export async function turnMediaOff(page, status) {
-  for (const [key, action] of [["microphone", ui.muteMicrophone], ["camera", ui.turnCameraOff]]) {
+  const photoVideo = expectsPhotoVideo(page);
+  for (const [key, action] of [["microphone", ui.muteMicrophone], ...(!photoVideo ? [["camera", ui.turnCameraOff]] : [])]) {
     if (action && status[key] !== "off" && await page.locator(action).isVisible()) {
       await page.locator(action).click({ timeout: 1500 });
     }
+  }
+  if (photoVideo && status.camera === "off" && ui.turnCameraOn && await page.locator(ui.turnCameraOn).isVisible()) {
+    await page.locator(ui.turnCameraOn).click({ timeout: 1500 });
   }
 }
 
@@ -201,7 +211,7 @@ export async function openRoom(page, meetingUrl, identifier) {
   const problem = findRoomProblem(page, status, meetingUrl, identifier);
   if (problem !== "MEDIA_UNCONFIRMED") return problem;
   await turnMediaOff(page, status);
-  const muted = await waitForStatus(page, (s) => s.microphone === "off" && s.camera === "off", 1800);
+  const muted = await waitForStatus(page, (s) => !findRoomProblem(page, s, meetingUrl, identifier), 5000);
   return muted ? findRoomProblem(page, muted, meetingUrl, identifier) : "MEDIA_UNCONFIRMED";
 }
 

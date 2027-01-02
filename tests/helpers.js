@@ -12,6 +12,7 @@ export { prisma };
 const server = app.listen(0, "127.0.0.1");
 await once(server, "listening");
 const { port } = server.address();
+export const baseUrl = `http://127.0.0.1:${port}`;
 
 export async function stop() {
   server.closeAllConnections();

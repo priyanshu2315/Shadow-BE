@@ -63,6 +63,10 @@ Run `npx playwright install chromium` once, then `npm run bridge:check`. This st
 
 The check expects sign-in on `https://bridge-beta.vayuz.com` in a single tab. If another sign-in site or a popup is required, confirm the approved login flow before continuing.
 
+## Photo avatars (testing)
+
+Open `/photo-studio/` on the API server to capture or upload 5–7 photos, save named galleries such as Office and Home, preview playback, and choose a gallery when creating a schedule. Live calls send the gallery as the agent's video with a persistent Agent label and an Agent card between loops. Run the new database migration and restart the API and worker first. [Setup, API and test details](docs/PHOTO_AVATAR.md).
+
 ## Name alerts
 
 When somebody says the name of a user in a live call, Shadow leaves the call, tells the user in the app, as a desktop alert and by email, and joins again after the time set in the schedule. It also emails the result when a call is over. The emails need `EMAIL_DRIVER=smtp`, and their links use `FRONTEND_URL`. A link signs the user in for 24 hours without a password, so whoever has the email can open the account; changing the password ends all links. Use HTTPS. A small speech model on the server compares the meeting sound with the names from the user's settings. No audio is saved or leaves the server. The call page, the alert and the email say which name matched and how it was heard.
@@ -107,7 +111,7 @@ Every user has a demo clock (`simulation_states.clockOffsetMs`). Meeting logic u
 
 ## Live mode
 
-At the start time the worker opens a separate browser with the saved agent token under `authToken` in the configured Bridge origin's local storage. It checks the room, visible agent identity and muted media before joining and throughout the meeting.
+At the start time the worker opens a separate browser with the saved agent token under `authToken` in the configured Bridge origin's local storage. It checks the room, visible agent identity and selected media before joining and throughout the meeting. Media stays off by default; selecting a photo gallery enables only the generated avatar video.
 
 To switch it on:
 

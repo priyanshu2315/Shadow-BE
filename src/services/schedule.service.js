@@ -12,6 +12,7 @@ import { runChange } from "./change.service.js";
 import * as clockService from "./clock.service.js";
 import * as meetingLinkService from "./meeting-link.service.js";
 import * as planning from "./schedule-planning.service.js";
+import * as galleries from "./photo-gallery.service.js";
 
 // ---------- Rules shared by create, preview and edit ----------
 
@@ -113,6 +114,7 @@ export async function toScheduleViews(userId, schedules) {
       maskedLink: schedule.maskedLink,
       microphone: schedule.microphone,
       camera: schedule.camera,
+      photoGalleryId: schedule.photoGalleryId,
       summaryEnabled: schedule.summaryEnabled,
       notifyOnCompletion: schedule.notifyOnCompletion,
       notifyOnFailure: schedule.notifyOnFailure,
@@ -157,6 +159,7 @@ export async function getDuplicate(user, id) {
     linkMode: schedule.linkMode,
     microphone: schedule.microphone,
     camera: schedule.camera,
+    photoGalleryId: schedule.photoGalleryId,
     summaryEnabled: schedule.summaryEnabled,
     notifyOnCompletion: schedule.notifyOnCompletion,
     notifyOnFailure: schedule.notifyOnFailure,
@@ -207,6 +210,7 @@ export async function create(user, input) {
     if (saved) return { schedule: saved, created: false };
 
     await requireConnectedBridge(user.id, db);
+    await galleries.requireGallery(user.id, input.photoGalleryId, db);
     const conflict = await planning.findConflict({ userId: user.id, dates, now }, db);
     if (conflict) throw planning.conflictError(conflict);
 
@@ -221,6 +225,7 @@ export async function create(user, input) {
         ...(linkMode === "SAME_LINK" && link),
         microphone: input.microphone,
         camera: input.camera,
+        photoGalleryId: input.photoGalleryId,
         summaryEnabled: input.summaryEnabled,
         notifyOnCompletion: input.notifyOnCompletion ?? user.notifyOnCompletion,
         notifyOnFailure: input.notifyOnFailure ?? user.notifyOnFailure,

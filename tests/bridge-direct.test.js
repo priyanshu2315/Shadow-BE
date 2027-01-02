@@ -8,6 +8,7 @@ import { runStep } from "../src/services/call-execution.service.js";
 import * as clockService from "../src/services/clock.service.js";
 import { browsers, openFakeRoom, AGENT_TOKEN } from "./fake-bridge.js";
 import { createUser, prisma, stop } from "./helpers.js";
+import { makePhotos } from "./photo-fixture.js";
 
 // Bridge without a Join button and without an agent badge. The agent is recognised by the
 // word "Agent" in its own name tile, right after the page has entered the room.
@@ -32,15 +33,16 @@ const untilStatus = (id, status) =>
     return call.status === status && call;
   }, `status ${status}`);
 
-async function startCall(input) {
+async function startCall(input, photos) {
   const code = `room-${randomUUID().slice(0, 8)}`;
   const room = openFakeRoom(code, { direct: true, name: "Agent - Test User", ...input });
   const user = await createUser({ connected: false });
   await clockService.set(user.id, new Date());
   await prisma.simulationState.update({ where: { userId: user.id }, data: { clockOffsetMs: 0n } });
   await user.api("PUT", "/bridge/connection", { agentToken: AGENT_TOKEN });
+  const gallery = photos ? await user.api("POST", "/photo-galleries", { name: "Office", photos }, 201) : null;
   const tomorrow = new Date(Date.now() + 36 * 60 * MINUTE).toISOString().slice(0, 10);
-  const schedule = await user.create({ startDate: tomorrow, meetingUrl: `https://bridge.example.com/room?roomId=${code}` });
+  const schedule = await user.create({ startDate: tomorrow, meetingUrl: `https://bridge.example.com/room?roomId=${code}`, photoGalleryId: gallery?.id ?? null });
   const { id } = schedule.nextCall;
   const now = new Date();
   await prisma.call.update({ where: { id }, data: { startAt: now, endAt: new Date(now.getTime() + 30 * MINUTE) } });
@@ -52,6 +54,17 @@ const leave = async ({ user, id, room }) => {
   await user.api("POST", `/calls/${id}/leave`);
   await until(() => room.people === 0 && browsers.size === 0, "the browser is closed");
 };
+
+test("scheduled photo gallery joins direct Bridge with video and leaves when its generated track ends", async () => {
+  const started = await startCall({ manualPhoto: true }, await makePhotos());
+  assert.equal(started.call.status, "IN_PROGRESS");
+  const page = [...browsers][0].contexts()[0].pages()[0];
+  assert.equal(await page.evaluate(() => globalThis.shadowPhotoVideoStatus().ready), true);
+  await page.evaluate(() => globalThis.testPhotoStream.getTracks().forEach((track) => track.stop()));
+  const failed = await untilStatus(started.id, "FAILED");
+  assert.equal(failed.reason, "MEDIA_UNCONFIRMED");
+  await until(() => started.room.people === 0 && browsers.size === 0, "the browser is closed");
+});
 
 test("enters by opening the room and stays while its name tile is not drawn", async () => {
   const started = await startCall();

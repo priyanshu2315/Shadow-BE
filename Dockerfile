@@ -27,6 +27,7 @@ RUN npm ci --omit=dev --no-audit --no-fund \
 COPY --from=migrate /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=models /app/models ./models
 COPY src ./src
+COPY public ./public
 COPY scripts ./scripts
 COPY server.js worker.js ./
 USER node

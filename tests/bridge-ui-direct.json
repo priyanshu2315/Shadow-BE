@@ -12,6 +12,7 @@
   "cameraOff": ".cam-off",
   "muteMicrophone": ".mic-on",
   "turnCameraOff": ".cam-on",
+  "turnCameraOn": ".cam-off",
   "notFound": ".not-found",
   "reconnecting": ".reconnecting"
 }

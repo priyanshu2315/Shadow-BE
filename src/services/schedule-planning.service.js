@@ -57,6 +57,7 @@ export function buildCall(schedule, date, link) {
     maskedLink: link?.maskedLink ?? null,
     microphone: schedule.microphone,
     camera: schedule.camera,
+      photoGalleryId: schedule.photoGalleryId ?? null,
     summaryEnabled: schedule.summaryEnabled,
   };
   return { ...call, ...describeUpcoming(call) };

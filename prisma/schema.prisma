@@ -26,6 +26,7 @@ model User {
   updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
 
   sessions          Session[]
+  photoGalleries    PhotoGallery[]
   authTokens        AuthToken[]
   bridgeConnections BridgeConnection[]
   schedules         Schedule[]
@@ -36,6 +37,22 @@ model User {
   simulationState   SimulationState?
 
   @@map("users")
+}
+
+model PhotoGallery {
+  id               String   @id @default(uuid())
+  userId           String
+  name             String
+  frameCount       Int
+  frameDurationMs  Int      @default(180)
+  photosCiphertext String
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schedules        Schedule[]
+  calls            Call[]
+
+  @@index([userId])
+  @@map("photo_galleries")
 }
 
 model Session {
@@ -146,6 +163,8 @@ model Schedule {
   maskedLink          String?
   microphone          Boolean        @default(false)
   camera              Boolean        @default(false)
+  photoGalleryId      String?
+  photoGallery        PhotoGallery?  @relation(fields: [photoGalleryId], references: [id], onDelete: Restrict)
   summaryEnabled      Boolean        @default(false)
   notifyOnCompletion  Boolean
   notifyOnFailure     Boolean
@@ -208,6 +227,8 @@ model Call {
   maskedLink        String?
   microphone        Boolean       @default(false)
   camera            Boolean       @default(false)
+  photoGalleryId    String?
+  photoGallery      PhotoGallery? @relation(fields: [photoGalleryId], references: [id], onDelete: Restrict)
   summaryEnabled    Boolean       @default(false)
   linkOverridden    Boolean       @default(false)
   timeOverridden    Boolean       @default(false)

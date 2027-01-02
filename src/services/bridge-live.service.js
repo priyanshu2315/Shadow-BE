@@ -10,6 +10,7 @@ import { within } from "../utils/within.js";
 import * as bridgePage from "./bridge-page.service.js";
 import * as nameSpotter from "./name-spotter.service.js";
 import * as transcriber from "./transcriber.service.js";
+import * as galleries from "./photo-gallery.service.js";
 
 // Joins real Bridge meetings with one browser per call. Each session belongs to the worker
 // that opened it. PostgreSQL decides whether a call may go on: every two seconds the worker
@@ -175,6 +176,7 @@ async function enter(session, credentials) {
   if (!bridgePage.isAgentToken(credentials.agentToken)) return { state: "FAILED", reason: "LOGIN_EXPIRED" };
   const opened = await openBrowser(env.BRIDGE_ORIGIN, {
     agentToken: credentials.agentToken, silentMicrophone: bridgePage.entersOnOpen, sound: await listen(session),
+    photoGallery: session.photoGalleryId ? await galleries.read(session.userId, session.photoGalleryId) : null,
   });
   Object.assign(session, opened);
   // The call may have ended while the browser was starting.
@@ -220,6 +222,7 @@ export async function join({ call, credentials, meetingUrl, onEvent, mentionName
   if (sessions.size >= env.BRIDGE_MAX_CALLS) return { state: "RETRY", reason: "WORKER_BUSY" };
 
   const session = {
+    userId: call.userId, photoGalleryId: call.photoGalleryId,
     callId: call.id, meetingUrl, onEvent, mentionNames, onMention, onText, onTextSaved,
     state: "JOINING", step: "open browser", savedAt: new Date(),
   };
@@ -292,7 +295,7 @@ function judge({ state, page, meetingUrl, identifier }, status) {
   if (status?.account === "signed-out") return { event: "STOP", reason: "LOGIN_EXPIRED" };
   if (["joined", "waiting"].includes(status?.room)) {
     const problem = bridgePage.findRoomProblem(page, status, meetingUrl, identifier, isAdmitted);
-    if (problem && bridgePage.isStillLoading(status)) return "UNCLEAR";
+    if (problem && bridgePage.isStillLoading(status) && !(status.photoVideo && isAdmitted)) return "UNCLEAR";
     if (problem) return { event: "STOP", reason: problem };
     if (status.room === "joined") return isAdmitted ? null : { event: "ADMIT" };
     return isAdmitted ? "UNCLEAR" : null;
@@ -387,6 +390,7 @@ export const hasCaptions = async () => transcriber.isAvailable() && groq.isConfi
 export const capabilities = Object.freeze({
   microphone: { available: false, reason: "A cloud assistant cannot use your computer's microphone." },
   camera: { available: false, reason: "A cloud assistant cannot use your computer's camera." },
+  photoAvatar: { available: true, reason: null, minPhotos: 5, maxPhotos: 7 },
   summary: !transcriber.isAvailable()
     ? { available: false, reason: "The speech model for the call text is not installed on this server." }
     : !groq.isConfigured

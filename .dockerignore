@@ -6,6 +6,8 @@
 !prisma/**
 !src/
 !src/**
+!public/
+!public/**
 !server.js
 !worker.js
 !scripts/

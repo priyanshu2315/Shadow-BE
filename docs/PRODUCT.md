@@ -195,7 +195,7 @@ An active recurring schedule remains **Scheduled** while individual calls comple
 | Missing occurrence link | Show **Needs link** and remind the user 24 hours before start, or immediately if created inside that window. At start, mark **Skipped · Missing link**. |
 | Invalid or expired link | Stop, show the affected date and prompt for a corrected future link. |
 | Invalid credentials, MFA or challenge | Request user action and stop automated login attempts. Never bypass a verification step. |
-| Unavailable media source | A normal cloud browser has no access to the user's laptop camera. Explain the unavailable setting. Never silently activate an input or fabricate a feed. |
+| Unavailable media source | A normal cloud browser has no access to the user's laptop camera. Explain the unavailable setting and never silently activate an input. The optional, explicitly selected [photo avatar](PHOTO_AVATAR.md) is a labelled generated video source with its own gallery selection. |
 | Admission denied or removed by host | Stop and record the reason. Do not attempt re-entry. |
 | Transient network error | Proposed limit of two automatic retries with backoff. Stop at the end time, cancellation or loss of authorization. |
 | Worker starts late | Proposed grace period of five minutes after start, bounded by the scheduled end. Beyond it record **Skipped · Start missed** and notify once. |

@@ -52,11 +52,17 @@ const app = (code) => `
     const code = ${JSON.stringify(code)};
     const speak = ${speak};
     let hasSpoken = false;
+    let photoStream;
     const act = async (action) => { await fetch("/api/" + action + "/" + code, { method: "POST" }); };
     async function load() {
       const result = await fetch("/api/agent", { method: "POST", body: token });
       if (!result.ok) { root.innerHTML = '<span class="guest">Guest</span>'; return; }
       if (!(await result.text())) return;
+      const manualPhoto = ${JSON.stringify(Boolean(rooms.get(code)?.manualPhoto))};
+      if (localStorage.getItem("videoEnabled") === "true" && !manualPhoto) {
+        photoStream = await navigator.mediaDevices.getUserMedia({ video: true });
+        globalThis.testPhotoStream = photoStream;
+      }
       const direct = ${JSON.stringify(Boolean(rooms.get(code)?.direct))};
       // Like the real Bridge: without a microphone it draws the room but never joins.
       let hasMicrophone = false;
@@ -71,6 +77,7 @@ const app = (code) => `
       let previous;
       const update = async () => {
         const room = await (await fetch("/api/room/" + code)).json();
+        if (photoStream && !room.disablePhoto) room.camera = "on";
         if (direct && !hasMicrophone) room.state = "joined";
         if (direct) globalThis.CLIENT = { ...globalThis.CLIENT, _joined: hasMicrophone && room.state === "joined" && !room.isUnconfirmed };
         if (room.speech && room.state === "joined" && !hasSpoken) {
@@ -92,6 +99,11 @@ const app = (code) => `
           '<span class="' + room.state + '">' + room.state + '</span>' +
           '<button class="' + (room.state === "ready" ? "join" : "leave") + '">Action</button>';
         root.querySelector("button").onclick = (e) => act(e.target.className);
+        if (manualPhoto && root.querySelector(".cam-off")) root.querySelector(".cam-off").onclick = async () => {
+          photoStream = await navigator.mediaDevices.getUserMedia({ video: true });
+          globalThis.testPhotoStream = photoStream;
+          previous = null;
+        };
       };
       await update();
       setInterval(update, 100);
@@ -123,7 +135,9 @@ export const browsers = new Set();
 
 const launch = chromium.launch.bind(chromium);
 chromium.launch = async (options) => {
-  const browser = await launch(options);
+  // Local peers in these tests do not need multicast DNS (which restricted Windows
+  // test environments may block). This flag is never used by production browsers.
+  const browser = await launch({ ...options, args: [...(options.args ?? []), "--disable-features=WebRtcHideLocalIpsWithMdns"] });
   browsers.add(browser);
   browser.on("disconnected", () => browsers.delete(browser));
   const newContext = browser.newContext.bind(browser);

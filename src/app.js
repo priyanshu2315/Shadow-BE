@@ -1,6 +1,7 @@
 import cors from "cors";
 import express from "express";
 import helmet from "helmet";
+import { fileURLToPath } from "node:url";
 import { env } from "./config/env.js";
 import { errorHandler, notFound } from "./middlewares/error.middleware.js";
 import { requestLog } from "./middlewares/request-log.middleware.js";
@@ -14,6 +15,7 @@ import { scheduleRoutes } from "./routes/schedule.routes.js";
 import { simulationRoutes } from "./routes/simulation.routes.js";
 import { summaryRoutes } from "./routes/summary.routes.js";
 import { userRoutes } from "./routes/user.routes.js";
+import { photoGalleryRoutes } from "./routes/photo-gallery.routes.js";
 
 export const app = express();
 
@@ -21,7 +23,10 @@ app.set("trust proxy", env.TRUST_PROXY_HOPS);
 app.use(requestLog);
 app.use(helmet());
 app.use(cors({ origin: env.CORS_ORIGINS }));
+// Authenticate before reading larger photo bodies; other API limits stay small.
+app.use("/api/photo-galleries", photoGalleryRoutes);
 app.use(express.json({ limit: "100kb" }));
+app.use("/photo-studio", express.static(fileURLToPath(new URL("../public/photo-studio", import.meta.url))));
 
 app.use("/api/health", healthRoutes);
 app.use("/api/auth", authRoutes);

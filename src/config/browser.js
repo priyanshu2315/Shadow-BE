@@ -1,19 +1,22 @@
 import { chromium } from "playwright";
+import { markPhotoVideo, providePhotoVideo } from "./photo-video.js";
 
 // Bridge reads these strings during startup. Reapply on navigation and if the
-// app rewrites its preferences while the room is open. Device access stays denied.
-export function keepMediaOff(context, origin) {
-  return context.addInitScript((origin) => {
+// app rewrites its preferences while the room is open. A selected gallery enables
+// only its generated video source; physical device access stays denied.
+export function keepMediaOff(context, origin, photoVideo = false) {
+  return context.addInitScript(({ origin, photoVideo }) => {
     if (globalThis.location.origin !== origin || globalThis.top !== globalThis) return;
     const restore = () => {
       for (const key of ["micEnabled", "videoEnabled"]) {
-        if (globalThis.localStorage.getItem(key) !== "false") globalThis.localStorage.setItem(key, "false");
+        const wanted = key === "videoEnabled" && photoVideo ? "true" : "false";
+        if (globalThis.localStorage.getItem(key) !== wanted) globalThis.localStorage.setItem(key, wanted);
       }
     };
     restore();
     globalThis.addEventListener("storage", restore);
     globalThis.setInterval(restore, 500);
-  }, origin);
+  }, { origin, photoVideo });
 }
 
 // Some Bridge versions ask for a microphone before they join, even when muted, and never join
@@ -136,13 +139,13 @@ async function copySound(context, origin, { sampleRate, hear, hearSpeaker, speak
 }
 
 // Opens a separate browser for one Bridge session, so users never share cookies and
-// closing it frees everything. The page gets no camera, no microphone and no loudspeaker.
+// closing it frees everything. The page gets no physical camera, microphone or loudspeaker.
 // `sound`: receives what the others say, see copySound.
-export async function openBrowser(origin, { agentToken, headless = true, allowPreviewTab = false, silentMicrophone = false, sound = null } = {}) {
+export async function openBrowser(origin, { agentToken, headless = true, allowPreviewTab = false, silentMicrophone = false, sound = null, photoGallery = null } = {}) {
   const browser = await chromium.launch({
     headless,
     channel: "chromium",
-    args: ["--mute-audio", "--deny-permission-prompts", ...(sound ? ["--autoplay-policy=no-user-gesture-required"] : [])],
+    args: ["--mute-audio", "--deny-permission-prompts", ...(sound || photoGallery ? ["--autoplay-policy=no-user-gesture-required"] : [])],
     // worker.js leaves the rooms first and then exits.
     handleSIGINT: false,
     handleSIGTERM: false,
@@ -162,11 +165,13 @@ export async function openBrowser(origin, { agentToken, headless = true, allowPr
       // A service worker could load pages past the check below.
       serviceWorkers: "block",
     });
-    await keepMediaOff(context, origin);
-    if (silentMicrophone) await provideSilentMicrophone(context, origin);
+    await keepMediaOff(context, origin, Boolean(photoGallery));
+    if (photoGallery) await providePhotoVideo(context, origin, photoGallery);
+    else if (silentMicrophone) await provideSilentMicrophone(context, origin);
     if (sound) await copySound(context, origin, sound);
     context.setDefaultTimeout(10_000);
     const page = await context.newPage();
+    if (photoGallery) markPhotoVideo(page);
     context.on("page", async (popup) => {
       if (!allowPreviewTab || await popup.opener().catch(() => true)) await popup.close().catch(() => {});
     });

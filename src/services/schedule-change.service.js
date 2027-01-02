@@ -12,6 +12,7 @@ import * as clockService from "./clock.service.js";
 import * as meetingLinkService from "./meeting-link.service.js";
 import * as planning from "./schedule-planning.service.js";
 import * as scheduleService from "./schedule.service.js";
+import * as galleries from "./photo-gallery.service.js";
 
 const getOwned = async (user, id, db) =>
   accessService.requireOwned(user, await scheduleRepository.findById(id, db), "Schedule");
@@ -58,6 +59,7 @@ async function planChange(schedule, input, now, db) {
   requireEditable(schedule);
   const newLink = input.meetingUrl ? meetingLinkService.protect(input.meetingUrl) : null;
   const next = applyInput(schedule, input, newLink);
+  await galleries.requireGallery(schedule.userId, next.photoGalleryId, db);
 
   let from = localDateOf(now, schedule.timezone);
   if (input.fromCallId) {
@@ -128,7 +130,7 @@ async function planChange(schedule, input, now, db) {
     ) {
       overridden.push(row);
     }
-    const after = { ...row, meetingName: next.meetingName };
+    const after = { ...row, meetingName: next.meetingName, photoGalleryId: next.photoGalleryId };
     if (!row.timeOverridden || (replace && changed.time)) Object.assign(after, date, { timeOverridden: false });
     if (changed.link && (!row.linkOverridden || replace)) {
       Object.assign(after, {
@@ -178,9 +180,10 @@ const toChangeItem = (change, call) => ({
   timezone: call.timezone,
   hasLink: call.linkCiphertext !== null,
   summaryEnabled: call.summaryEnabled,
+  photoGalleryId: call.photoGalleryId,
 });
 
-const COMPARED = ["meetingName", "localDate", "startTime", "endTime", "timezone", "maskedLink", "linkCiphertext", "summaryEnabled"];
+const COMPARED = ["meetingName", "localDate", "startTime", "endTime", "timezone", "maskedLink", "linkCiphertext", "summaryEnabled", "photoGalleryId"];
 
 export async function previewChange(user, id, input) {
   const [schedule, now] = await Promise.all([getOwned(user, id), clockService.now(user.id)]);
@@ -233,6 +236,7 @@ export async function update(user, id, input) {
         linkCiphertext: next.linkCiphertext,
         maskedLink: next.maskedLink,
         summaryEnabled: next.summaryEnabled,
+        photoGalleryId: next.photoGalleryId,
         notifyOnCompletion: next.notifyOnCompletion,
         notifyOnFailure: next.notifyOnFailure,
         rejoinAfterSeconds: next.rejoinAfterSeconds,

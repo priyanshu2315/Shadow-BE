@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { createUser, prisma, request, stop } from "./helpers.js";
+import { makePhotos } from "./photo-fixture.js";
+
+after(stop);
+let photos;
+before(async () => { photos = await makePhotos(); });
+const save = (user, name = "Office") => user.api("POST", "/photo-galleries", { name, photos, frameDurationMs: 180 }, 201);
+
+test("private galleries validate photos, encrypt storage and isolate each owner's gallery", async () => {
+  const owner = await createUser();
+  const other = await createUser();
+  await request("GET", "/photo-galleries", { status: 401 });
+  const gallery = await save(owner);
+  assert.equal(gallery.frameCount, 5);
+  assert.equal(gallery.name, "Office");
+  assert.equal(gallery.photos, undefined);
+  const saved = await owner.api("GET", `/photo-galleries/${gallery.id}`);
+  assert.equal(saved.photos.length, 5);
+  assert.match(saved.photos[0], /^data:image\/jpeg;base64,/);
+  const row = await prisma.photoGallery.findUnique({ where: { id: gallery.id } });
+  assert.ok(!row.photosCiphertext.includes("data:image"));
+  assert.deepEqual(await other.api("GET", "/photo-galleries"), []);
+  await other.api("GET", `/photo-galleries/${gallery.id}`, undefined, 404);
+  await other.api("DELETE", `/photo-galleries/${gallery.id}`, undefined, 404);
+  await other.create({ photoGalleryId: gallery.id }, 404);
+  const schedule = await other.create();
+  await other.api("PATCH", `/schedules/${schedule.id}`, { photoGalleryId: gallery.id }, 404);
+  await owner.api("POST", "/photo-galleries", { name: "Too few", photos: photos.slice(0, 4) }, 400);
+  await owner.api("POST", "/photo-galleries", { name: "Too many", photos: [...photos, ...photos] }, 400);
+  await owner.api("POST", "/photo-galleries", { name: "Bad", photos: Array(5).fill("data:image/jpeg;base64,YmFk") }, 422);
+  await owner.api("POST", "/photo-galleries", { name: "Remote", photos: Array(5).fill("https://example.com/photo.jpg") }, 400);
+  await owner.api("POST", "/photo-galleries", { name: "Fast", photos, frameDurationMs: 10 }, 400);
+  await owner.api("DELETE", `/photo-galleries/${gallery.id}`, undefined, 204);
+});
+
+test("schedule galleries follow future calls and duplication without rewriting past calls", async () => {
+  const user = await createUser();
+  const office = await save(user);
+  const home = await save(user, "Home");
+  const schedule = await user.create({ type: "RECURRING", weekdays: [1, 2, 3, 4, 5], photoGalleryId: office.id });
+  assert.equal(schedule.photoGalleryId, office.id);
+  assert.equal(schedule.nextCall.photoGalleryId, office.id);
+  assert.equal((await user.api("GET", `/schedules/${schedule.id}/duplicate`)).photoGalleryId, office.id);
+  await user.api("DELETE", `/photo-galleries/${office.id}`, undefined, 409);
+  await user.advanceTo("2027-01-04 10:05");
+  const original = await prisma.call.findUnique({ where: { id: schedule.nextCall.id } });
+  assert.equal(original.status, "IN_PROGRESS");
+  const preview = await user.api("POST", `/schedules/${schedule.id}/changes/preview`, { photoGalleryId: home.id });
+  assert.ok(preview.calls.some((call) => call.photoGalleryId === home.id));
+  await user.api("PATCH", `/schedules/${schedule.id}`, { photoGalleryId: home.id });
+  const rows = await prisma.call.findMany({ where: { scheduleId: schedule.id } });
+  assert.equal(rows.find((call) => call.id === original.id).photoGalleryId, office.id);
+  assert.ok(rows.filter((call) => call.startAt > original.startAt).every((call) => call.photoGalleryId === home.id));
+  await user.api("PATCH", `/schedules/${schedule.id}`, { photoGalleryId: null });
+  assert.equal((await user.api("GET", `/schedules/${schedule.id}`)).photoGalleryId, null);
+  await user.api("DELETE", `/photo-galleries/${home.id}`, undefined, 204);
+  await user.create({ startDate: "2027-01-10", photoGalleryId: office.id, camera: true }, 422);
+});

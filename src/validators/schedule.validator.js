@@ -25,6 +25,7 @@ export const createBody = z.strictObject({
   ...rule,
   microphone: z.boolean().default(false),
   camera: z.boolean().default(false),
+  photoGalleryId: z.uuid().nullable().default(null),
   summaryEnabled: z.boolean().default(false),
   notifyOnCompletion: z.boolean().optional(),
   notifyOnFailure: z.boolean().optional(),
@@ -34,6 +35,7 @@ export const createBody = z.strictObject({
 export const previewBody = z.strictObject({ ...rule, meetingUrl: meetingUrl.optional() });
 
 const changes = {
+  photoGalleryId: z.uuid().nullable().optional(),
   fromCallId: z.uuid().optional(),
   meetingName: meetingName.optional(),
   startDate: localDate.optional(),

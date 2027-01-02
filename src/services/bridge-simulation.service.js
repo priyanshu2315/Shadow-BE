@@ -68,6 +68,7 @@ export async function hasCaptions(userId, db) {
 export const capabilities = Object.freeze({
   microphone: { available: false, reason: "A cloud assistant cannot use your computer's microphone." },
   camera: { available: false, reason: "A cloud assistant cannot use your computer's camera." },
+  photoAvatar: { available: true, reason: "Galleries can be selected, but simulation does not send video.", minPhotos: 5, maxPhotos: 7 },
   summary: { available: true, reason: null },
   transcript: { available: false, reason: "Simulated calls have no sound." },
   nameMentions: { available: false, reason: "Simulated calls have no sound." },

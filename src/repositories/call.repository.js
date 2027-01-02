@@ -44,6 +44,7 @@ export async function updateSettings(calls, db = prisma) {
       "startAt" = u."startAt", "endAt" = u."endAt", "timeIssue" = u."timeIssue",
       "linkCiphertext" = u."linkCiphertext", "maskedLink" = u."maskedLink",
       "summaryEnabled" = u."summaryEnabled", "linkOverridden" = u."linkOverridden",
+        "photoGalleryId" = u."photoGalleryId",
       "timeOverridden" = u."timeOverridden", "summaryOverridden" = u."summaryOverridden",
       "status" = u."status"::"CallStatus", "reason" = u."reason",
       "summaryStatus" = u."summaryStatus"::"SummaryStatus", "summaryReason" = u."summaryReason",
@@ -52,6 +53,7 @@ export async function updateSettings(calls, db = prisma) {
       "id" text, "meetingName" text, "localDate" text, "startTime" text, "endTime" text, "timezone" text,
       "startAt" timestamptz, "endAt" timestamptz, "timeIssue" text, "linkCiphertext" text, "maskedLink" text,
       "summaryEnabled" boolean, "linkOverridden" boolean, "timeOverridden" boolean, "summaryOverridden" boolean,
+        "photoGalleryId" text,
       "status" text, "reason" text, "summaryStatus" text, "summaryReason" text)
     WHERE c."id" = u."id"`;
 }
