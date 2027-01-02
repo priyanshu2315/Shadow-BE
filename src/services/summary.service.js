@@ -47,6 +47,8 @@ export async function get(user, callId) {
     },
     content: summary && {
       overview: summary.overview,
+      topics: summary.topics,
+      speakers: summary.speakers,
       discussionPoints: summary.discussionPoints,
       decisions: summary.decisions,
       actionItems: summary.actionItems,
@@ -128,7 +130,7 @@ async function simulate(call) {
 async function writeFromText(call) {
   const [parts, user] = await Promise.all([transcriptRepository.list(call.id), userRepository.findById(call.userId)]);
   const summary = await summaryAi.summarize(
-    { sentences: parts.map(({ text }) => text), names: user?.mentionNames },
+    { sentences: parts, names: user?.mentionNames },
     { onStep: () => callRepository.touchSummary(call.id) },
   );
   return { ...summary, source: env.GROQ_MODEL };

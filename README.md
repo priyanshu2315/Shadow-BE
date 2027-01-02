@@ -74,20 +74,21 @@ When somebody says the name of a user in a live call, Shadow leaves the call, te
 
 ## Call text
 
-In every live call Shadow writes down what is said and shows it on the call page. The AI summaries are written from it. A second speech model on the server (NVIDIA Parakeet, English only) does the work. The sound itself is never saved and never leaves the server; the text is stored in PostgreSQL and is deleted together with its call.
+In every live call Shadow writes down what is said and shows it on the call page. The AI summaries are written from it. Two speech models on the server do the work: NVIDIA Parakeet writes English, and TinyASR by Telegram writes Hindi, also mixed with English words. A sentence goes to Parakeet only when it is clearly English, because TinyASR also writes English words. The sound itself is never saved and never leaves the server; the text is stored in PostgreSQL and is deleted together with its call.
 
-- Install the model with `npm run models:install -- transcriber` (482 MB download, 660 MB on disk). The Docker image already contains it. Without the model everything else works and no text is written.
-- The worker needs about 830 MB more memory from its first call on. Speech takes about 0.4 seconds of one core per second. Two calls share one queue, so their text can arrive later but is not lost, unless more than 5 minutes are waiting.
-- Names and mixed languages are often written wrong. The text does not say who is speaking. While Shadow is out of the call after a mention, nothing is written.
+- Install the models with `npm run models:install -- transcriber` (482 MB download, 660 MB on disk) and `npm run models:install -- hindi` (38 MB download, 50 MB on disk). The Docker image already contains them. Without the first one everything else works and no text is written; without the second one everything is written as English.
+- Bridge sends the sound of every participant separately, so the text says who is speaking, with the name shown in Bridge. People who share one microphone appear as one person. If a call has text but no names, look at `speakersWithName` in the line "Stopped listening" of the worker log, and see `speakerSource` in [Bridge setup](docs/BRIDGE_CHANGES.md).
+- The worker needs about 950 MB more memory from its first call on. Speech takes about 0.4 seconds of one core per second. Two calls share one queue, so their text can arrive later but is not lost, unless more than 5 minutes are waiting.
+- Words can be written wrong, above all in noise, in very short sentences and when Hindi and English are mixed. While Shadow is out of the call after a mention, nothing is written.
 - The people in the meeting must know that it is written down. Make sure that your organization allows it.
 
 ## AI summaries
 
-After a live call with "Generate AI summary" on, the worker sends the text of the call to [Groq](https://console.groq.com) and saves the summary. It sends only the text and the names from the name alerts: no sound, email address, link or meeting name.
+After a live call with "Generate AI summary" on, the worker sends the text of the call to [Groq](https://console.groq.com) and saves the summary. It sends only the text with the names of the people who spoke, and the names from the name alerts: no sound, email address, link or meeting name.
 
 - Create a key at <https://console.groq.com/keys> and set `GROQ_API_KEY` for the API **and** the worker. With `compose.yaml` that is one line in `.env.server`: `SHADOW_GROQ_API_KEY` ([steps](docs/DEPLOYMENT.md#ai-summaries)). Never commit it. Test it with `npm run summary:check`, which sends a short invented meeting. Without a key, or without the model of the call text, the switch is disabled and says what is missing.
 - A call that ended without a summary can still get one: **Create summary** on its page uses the saved text.
-- `GROQ_TOKENS_PER_MINUTE` (default 8000) is the limit of your plan, input and output together. A text that does not fit into one request is summarised in parts that are then combined, about one request per minute. An hour of talking takes about 4 minutes.
+- `GROQ_TOKENS_PER_MINUTE` (default 8000) is the limit of your plan, input and output together. A text that does not fit into one request is summarised in parts, about one request per minute. The topics and the points of each person are kept from every part, so a longer call gets a longer summary; the overview, decisions and tasks are combined at the end. An hour of talking takes about 6 to 10 minutes.
 - When the limit of the day is reached, the summary fails and the user can try again later. All users share the limits of the key.
 - Switch on Zero Data Retention in the Data Controls of Groq, and make sure that your organization allows sending the text of its meetings.
 

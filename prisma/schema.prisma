@@ -279,6 +279,8 @@ model TranscriptPart {
   callId    String
   startedAt DateTime @db.Timestamptz(3)
   endedAt   DateTime @db.Timestamptz(3)
+  // The name that Bridge shows for this participant. Null when it is not known.
+  speaker   String?
   text      String
   call      Call     @relation(fields: [callId], references: [id], onDelete: Cascade)
 
@@ -291,6 +293,9 @@ model Summary {
   callId           String   @unique
   userId           String
   overview         String
+  // [{ title, details: [] }] and [{ name, points: [] }]. Empty in older summaries.
+  topics           Json     @default("[]")
+  speakers         Json     @default("[]")
   discussionPoints Json
   decisions        Json
   actionItems      Json

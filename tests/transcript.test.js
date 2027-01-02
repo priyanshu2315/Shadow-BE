@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { cleanName } from "../src/config/browser.js";
 import { runStep } from "../src/services/call-execution.service.js";
+import { chooseLanguage } from "../src/services/hindi.service.js";
 import { isAvailable } from "../src/services/transcriber.service.js";
 import { createSplitter } from "../src/utils/speech-splitter.js";
 import { AGENT_TOKEN, browsers, openFakeRoom } from "./fake-bridge.js";
@@ -55,6 +57,38 @@ test("somebody who never pauses is cut without losing sound", () => {
   assert.ok(Math.abs(total - 60 * RATE) <= 1024);
 });
 
+test("the noise of one microphone is no speech while somebody else speaks", () => {
+  const loudness = { level: 0 };
+  const parts = [];
+  const [speaker, noise] = ["speaker", "noise"].map((name) => createSplitter(RATE, () => parts.push(name), loudness));
+  for (let at = 0; at < 6; at += 1) {
+    speaker.hear(tone(0.5, 0.5), at * 500);
+    noise.hear(tone(0.5, 0.01), at * 500);
+  }
+  speaker.flush();
+  noise.flush();
+  assert.deepEqual(parts, ["speaker"]);
+});
+
+test("a sentence counts as English only when the detector is sure enough", () => {
+  const english = (probability) => ({ language: "en", probability });
+  assert.equal(chooseLanguage(english(0.7), 8, "hi"), "en");
+  assert.equal(chooseLanguage(english(0.55), 8, "hi"), "hi");
+  // A short "okay" says little.
+  assert.equal(chooseLanguage(english(0.8), 1, "hi"), "hi");
+  assert.equal(chooseLanguage(english(0.55), 8, "en"), "en");
+  // Hindi mixed with English is often found with a low probability.
+  assert.equal(chooseLanguage({ language: "hi", probability: 0.1 }, 3, "en"), "hi");
+  assert.equal(chooseLanguage(null, 1, "en"), "en");
+});
+
+test("names that participants chose are cleaned", () => {
+  assert.equal(cleanName("  Rahul\n\u0000 Sharma "), "Rahul Sharma");
+  assert.equal(cleanName("राहुल"), "राहुल");
+  assert.equal(cleanName("x".repeat(500)).length, 100);
+  for (const nothing of [undefined, null, 5, " ", {}]) assert.equal(cleanName(nothing), null);
+});
+
 async function until(check, what, ms = 60_000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
@@ -89,6 +123,7 @@ test("the text of a call is saved, also without names, and only its owner can re
     return saved.length > 0 && saved;
   }, "a part is saved while the call runs");
   assert.match(parts.map(({ text }) => text).join(" "), /could you share the design/i);
+  assert.equal(parts[0].speaker, null);
   assert.ok(Date.parse(parts[0].startedAt) < Date.parse(parts[0].endedAt));
 
   const stranger = await createUser({ connected: false });
@@ -99,6 +134,19 @@ test("the text of a call is saved, also without names, and only its owner can re
   await prisma.call.update({ where: { id }, data: { startAt: new Date(Date.now() - MINUTE) } });
   await user.api("DELETE", `/calls/${id}`, undefined, 204);
   assert.equal(await prisma.transcriptPart.count({ where: { callId: id } }), 0);
+});
+
+test("the text says who spoke, also when two people speak at the same time", { skip }, async () => {
+  const { user, id } = await startCall({ "Rahul Sharma": "other-names.wav", Meera: "priyanshu.wav" });
+  const parts = await until(async () => {
+    const saved = (await user.api("GET", `/calls/${id}/transcript`)).parts;
+    return new Set(saved.map(({ speaker }) => speaker)).size === 2 && saved;
+  }, "both people are in the text");
+  const textOf = (name) => parts.filter(({ speaker }) => speaker === name).map(({ text }) => text).join(" ");
+  assert.match(textOf("Rahul Sharma"), /could you share the design/i);
+  assert.match(textOf("Meera"), /^I think/);
+  await user.api("POST", `/calls/${id}/leave`);
+  await until(() => browsers.size === 0, "the browser is closed");
 });
 
 test("the sentence with the name is saved although Shadow leaves in the middle of it", { skip }, async () => {

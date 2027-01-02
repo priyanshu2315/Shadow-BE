@@ -16,6 +16,9 @@ const controls = z.strictObject({
   // Needed with entersOnOpen: a global value of the page that is true only after the Bridge
   // server confirmed the entry. The page draws the whole room even if joining failed.
   joinedFlag: z.string().regex(/^\w+(\.\w+)*$/).optional(),
+  // A function of the page that lists the sound tracks as { track_id, display_name, audio_kind }.
+  // If Bridge has no such function, the text of a call has no names.
+  speakerSource: z.string().regex(/^\w+(\.\w+)*$/).default("CLIENT.developmentAudioSources"),
   identifier: selector, signedOut: selector,
   // Either a separate agent badge, or the user's own name tile, which must contain the word "Agent".
   agent: selector.optional(), participantName: selector.optional(),
@@ -46,6 +49,7 @@ function trusted(url) {
 
 const ui = loadControls();
 export const entersOnOpen = Boolean(ui?.entersOnOpen);
+export const speakerSource = ui?.speakerSource;
 
 // Only reject unsuitable inputs here. A decoded claim is never proof of identity.
 // Bridge must accept the token and show the signed-in agent in its own UI.

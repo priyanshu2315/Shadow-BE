@@ -8,7 +8,9 @@ const NOISE_PEAK = 0.004;
 const NOISE_SHARE = 0.05;
 
 // `onPart` receives { samples, startedAt, endedAt }. The times are in milliseconds.
-export function createSplitter(sampleRate, onPart) {
+// `loudness` can be shared by the participants of a call, so the noise of a quiet microphone does
+// not count as speech while somebody else speaks.
+export function createSplitter(sampleRate, onPart, loudness = { level: 0 }) {
   const pause = seconds(0.7, sampleRate);
   const lead = seconds(0.3, sampleRate);
   const shortest = seconds(0.2, sampleRate);
@@ -16,7 +18,6 @@ export function createSplitter(sampleRate, onPart) {
   const cutWithin = seconds(5, sampleRate);
   const frameMs = (FRAME / sampleRate) * 1000;
 
-  let level = 0;
   let frames = [];
   let isSpeaking = false;
   let quiet = 0;
@@ -46,8 +47,8 @@ export function createSplitter(sampleRate, onPart) {
 
   function add(samples, at) {
     const peak = samples.reduce((highest, sample) => Math.max(highest, Math.abs(sample)), 0);
-    level = Math.max(peak, level * 0.999);
-    const isLoud = peak > Math.max(NOISE_PEAK, level * NOISE_SHARE);
+    loudness.level = Math.max(peak, loudness.level * 0.999);
+    const isLoud = peak > Math.max(NOISE_PEAK, loudness.level * NOISE_SHARE);
     frames.push({ samples, at, peak, isLoud });
     if (isLoud) {
       isSpeaking = true;

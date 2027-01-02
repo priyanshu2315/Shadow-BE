@@ -8,6 +8,6 @@ export const exists = async (callId) =>
 export const list = (callId) =>
   prisma.transcriptPart.findMany({
     where: { callId },
-    select: { id: true, startedAt: true, endedAt: true, text: true },
+    select: { id: true, startedAt: true, endedAt: true, speaker: true, text: true },
     orderBy: [{ startedAt: "asc" }, { id: "asc" }],
   });

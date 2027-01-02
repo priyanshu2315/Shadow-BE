@@ -20,7 +20,7 @@ export function openFakeRoom(code, input = {}) {
 }
 
 // Another participant who speaks: the sound arrives over a real WebRTC connection.
-const speak = async (file) => {
+const speak = async (file, name) => {
   const audio = new globalThis.AudioContext();
   const sound = await audio.decodeAudioData(await (await fetch("/sound/" + file)).arrayBuffer());
   const player = new globalThis.AudioBufferSourceNode(audio, { buffer: sound });
@@ -28,6 +28,12 @@ const speak = async (file) => {
   player.connect(microphone);
   const [other, own] = [new globalThis.RTCPeerConnection(), new globalThis.RTCPeerConnection()];
   other.onicecandidate = ({ candidate }) => own.addIceCandidate(candidate);
+  // Like the real Bridge, which knows the participant of every sound track.
+  own.ontrack = ({ track }) => {
+    const sources = globalThis.CLIENT?.developmentAudioSources?.() ?? [];
+    sources.push({ track_id: track.id, display_name: name, audio_kind: "microphone" });
+    globalThis.CLIENT = { ...globalThis.CLIENT, developmentAudioSources: () => sources };
+  };
   own.onicecandidate = ({ candidate }) => other.addIceCandidate(candidate);
   own.onconnectionstatechange = () => { if (own.connectionState === "connected") setTimeout(() => player.start(), 500); };
   other.addTrack(microphone.stream.getTracks()[0], microphone.stream);
@@ -66,8 +72,13 @@ const app = (code) => `
       const update = async () => {
         const room = await (await fetch("/api/room/" + code)).json();
         if (direct && !hasMicrophone) room.state = "joined";
-        if (direct) globalThis.CLIENT = { _joined: hasMicrophone && room.state === "joined" && !room.isUnconfirmed };
-        if (room.speech && room.state === "joined" && !hasSpoken) { hasSpoken = true; speak(room.speech); }
+        if (direct) globalThis.CLIENT = { ...globalThis.CLIENT, _joined: hasMicrophone && room.state === "joined" && !room.isUnconfirmed };
+        if (room.speech && room.state === "joined" && !hasSpoken) {
+          hasSpoken = true;
+          // A file for one person without a name, or { name: file }.
+          if (typeof room.speech === "string") speak(room.speech);
+          else for (const [name, file] of Object.entries(room.speech)) speak(file, name);
+        }
         if (JSON.stringify(room) === previous) return;
         previous = JSON.stringify(room);
         // Like the real Bridge while somebody shares a screen and the mouse does not move.

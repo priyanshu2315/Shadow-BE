@@ -41,7 +41,7 @@ jobs:
           tags="sha-$GITHUB_SHA"
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
             # Raise this before every push, or the new image replaces the old one with the same tag.
-            tags="$tags 12"
+            tags="$tags 13"
           fi
           # The migration image shares the repository: migrate-sha-<commit>, migrate-<release tag>.
           {

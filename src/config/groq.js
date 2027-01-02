@@ -18,8 +18,11 @@ export const isConfigured = Boolean(env.GROQ_API_KEY);
 // All summaries of this worker share one limit, because they share one key.
 const budget = createTokenBudget(env.GROQ_TOKENS_PER_MINUTE);
 
-// About 4.5 letters are one token in English, so this is a little too high on purpose.
-export const countTokens = (text) => Math.ceil(text.length / 4);
+// About 4.5 English letters or 3 Hindi letters are one token, so this is a little too high on purpose.
+export const countTokens = (text) => {
+  const other = text.match(/\P{ASCII}/gu)?.length ?? 0;
+  return Math.ceil((text.length - other) / 4 + other / 2);
+};
 
 const keyRefused = () => new AppError(502, "The AI service refused the API key.", "AI_KEY_REFUSED");
 const limitReached = () => new AppError(502, "The limit of the AI service is reached.", "AI_LIMIT_REACHED");
@@ -65,6 +68,8 @@ export async function ask({ instructions, text, schema, maxTokens }) {
         // An answer that was cut off. Another try is usually complete.
       }
     }
+    // A refused request does not count for the limit.
+    if ([401, 403, 429].includes(status)) entry.tokens = 0;
     logger.warn("The AI service did not answer as expected", { status, code: json?.error?.code, attempt });
     if (status === 401 || status === 403) throw keyRefused();
     if (status === 429 && wait > LONGEST_WAIT_SECONDS) throw limitReached();

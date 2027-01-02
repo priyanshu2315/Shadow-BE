@@ -163,7 +163,7 @@ The worker gets a copy of the meeting sound from the hidden browser. Two small p
 - **You can see why it left.** The call page shows which name matched and how it was heard.
 - **Keep the email to yourself.** For 24 hours, anyone with its link can open your account.
 
-**The full text** appears on the call page while the meeting runs. It is written by a computer, so names and words can be wrong. It does not say who is speaking, and nothing is written while Shadow is away.
+**The full text** appears on the call page while the meeting runs. It can be English, Hindi or both. It shows who is speaking, with the name from Bridge; if several people share one microphone, they appear as one person. It is written by a computer, so words can be wrong, and nothing is written while Shadow is away.
 
 **What is kept?** Only the text. The sound is never saved and never leaves the server. If you delete a call, its text is deleted too.
 
@@ -181,9 +181,9 @@ The worker gets a copy of the meeting sound from the hidden browser. Two small p
  full text of the call --> Groq (an AI service on the internet) --> summary on your screen
 ```
 
-- The summary has an overview, the discussion points, the decisions, the tasks and what was said about you.
-- Groq gets the text and the names from your Settings. It does not get the sound, your email address, the meeting name or the link, unless somebody says them in the meeting.
-- Groq allows only a certain amount of text per minute. A long text is sent in parts, so a meeting of one hour takes about 4 minutes.
+- The summary has an overview, every topic in detail, what each person said, the decisions, the tasks and what was said about you. It is in English, also when the meeting was in Hindi.
+- Groq gets the text with the names of the people who spoke, and the names from your Settings. It does not get the sound, your email address, the meeting name or the link, unless somebody says them in the meeting.
+- Groq allows only a certain amount of text per minute. A long text is sent in parts, so a meeting of one hour takes about 6 to 10 minutes. A longer meeting gets a longer summary.
 - **You do not want a summary?** Switch off "Generate AI summary" when you plan the meeting. Then the text does not go to Groq.
 - **The summary was off, but you need it?** Open the call and click **Create summary**. Shadow uses the saved text.
 - There is no summary if almost nothing was said (fewer than 20 words), and none by itself if the call was shorter than a minute.
@@ -201,14 +201,14 @@ The worker gets a copy of the meeting sound from the hidden browser. Two small p
 
 ## 10. What Shadow does not do yet
 
-- **It understands only English well.** Names and sentences in other languages are often written wrong.
-- **It does not know who is speaking.** The text has times, but no speaker names.
+- **It understands only English and Hindi.** Other languages are written wrong. Very short sentences and a fast mix of both languages can also be wrong.
+- **It listens for your name in English.** Add a second spelling if it misses your name in a Hindi sentence.
 - **It does not speak or answer** for you.
 - **It needs a server that is on during your meetings.** "Your laptop can be closed" is true only when Shadow runs on a server, not on that laptop. The server may be off between meetings, but it must run when one starts.
 - **It can be in only one meeting at a time for each user.**
 - **It cannot always tell why a meeting ended.** If the host ends the meeting early, the result can say "Removed by host".
 
-**Before you use it in real meetings:** the people in the meeting must know that a computer listens and writes down what they say, and that the text goes to Groq if the summary is on. Ask your company if this is allowed.
+**Before you use it in real meetings:** the people in the meeting must know that a computer listens and writes down what they say with their names, and that the text goes to Groq if the summary is on. Ask your company if this is allowed.
 
 ## 11. Explain it in one minute
 

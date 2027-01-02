@@ -88,7 +88,7 @@ async function endSession(callId) {
   await closeBrowser(session);
 }
 
-// Tells whether the sound of the meeting arrived. What was said is never logged.
+// Tells whether the sound of the meeting arrived and had names. What was said, and by whom, is never logged.
 function logListening({ callId, listening }) {
   if (!listening) return;
   logger.info("Stopped listening", {
@@ -96,34 +96,50 @@ function logListening({ callId, listening }) {
     soundSeconds: Math.round(listening.samples / nameSpotter.SAMPLE_RATE),
     loudest: Number(listening.loudest.toFixed(3)),
     timesHeard: listening.timesHeard,
+    speakers: listening.speakers.size,
+    speakersWithName: [...listening.speakers.values()].filter(Boolean).length,
   });
 }
 
-// Passes the sound of the meeting on to the name alerts and to the text. Returns null if neither
-// is possible. A problem here never stops a call.
+// Passes the sound of everybody on to the name alerts, and the sound of each participant to the text.
+// Returns null if neither is possible. A problem here never stops a call.
 async function listen(session) {
-  session.listening = { samples: 0, loudest: 0, timesHeard: 0 };
-  const listeners = [await listenForNames(session)];
-  if (transcriber.isAvailable()) {
-    session.transcript = transcriber.createTranscriber(session.callId, session.onText);
-    listeners.push(session.transcript.hear);
-  }
-  const active = new Set(listeners.filter(Boolean));
-  if (active.size === 0) return null;
-  const hear = (samples) => {
-    if (session.isClosed) return;
-    session.listening.samples += samples.length;
-    session.listening.loudest = Math.max(session.listening.loudest, loudest(samples));
-    for (const listener of active) {
-      try {
-        listener(samples);
-      } catch (error) {
-        active.delete(listener);
-        logger.warn("Listening stopped", { callId: session.callId, errorName: error.name });
-      }
+  session.listening = { samples: 0, loudest: 0, timesHeard: 0, speakers: new Map() };
+  const { listening } = session;
+  const hearNames = guard(session, await listenForNames(session));
+  if (transcriber.isAvailable()) session.transcript = transcriber.createTranscriber(session.callId, session.onText);
+  const write = guard(session, session.transcript?.hear);
+  if (!hearNames && !write) return null;
+  return {
+    sampleRate: nameSpotter.SAMPLE_RATE,
+    speakerSource: bridgePage.speakerSource,
+    hear(samples) {
+      if (session.isClosed) return;
+      listening.samples += samples.length;
+      listening.loudest = Math.max(listening.loudest, loudest(samples));
+      hearNames?.(samples);
+    },
+    hearSpeaker(samples, speaker) {
+      if (session.isClosed) return;
+      listening.speakers.set(speaker.id, Boolean(speaker.name) || listening.speakers.get(speaker.id));
+      write?.(samples, speaker);
+    },
+  };
+}
+
+// A listener that fails once is not called again.
+function guard(session, listener) {
+  let isWorking = true;
+  if (!listener) return null;
+  return (...sound) => {
+    if (!isWorking) return;
+    try {
+      listener(...sound);
+    } catch (error) {
+      isWorking = false;
+      logger.warn("Listening stopped", { callId: session.callId, errorName: error.name });
     }
   };
-  return { sampleRate: nameSpotter.SAMPLE_RATE, hear };
 }
 
 // Listens for the names of the user, if there are any.

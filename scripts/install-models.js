@@ -1,7 +1,8 @@
 // Downloads the speech models into models/. They run on this computer.
 //   name-spotter: hears the names of the name alerts, about 5 MB
 //   transcriber:  writes the text of a call, English only, about 650 MB (482 MB to download)
-// Usage: npm run models:install [-- name-spotter|transcriber]
+//   hindi:        tells Hindi from English and writes Hindi, about 50 MB (38 MB to download)
+// Usage: npm run models:install [-- name-spotter|transcriber|hindi]
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, createReadStream, createWriteStream, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
@@ -9,9 +10,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { createGunzip } from "node:zlib";
 
 const RELEASES = "https://github.com/k2-fsa/sherpa-onnx/releases/download";
 const spotterPart = (name) => `${name}-epoch-12-avg-2-chunk-16-left-64.int8.onnx`;
+// A fixed version, so a later change there cannot reach this app unnoticed.
+const TINYASR = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models";
 const MODELS = {
   "name-spotter": {
     release: "kws-models",
@@ -38,6 +42,13 @@ const MODELS = {
       "tokens.txt": "tokens.txt",
     },
   },
+  hindi: {
+    packedFiles: {
+      "hindi.tzf": { url: `${TINYASR}/hi-mr-ur.tzf.gz`, sha256: "e3e961db0dfb0fc7508b70015280a1e7aae97d5a458840ca08b7d475e59a94ed" },
+      "language.bin": { url: `${TINYASR}/tinylid.bin.gz`, sha256: "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876" },
+      "vad.onnx": { url: `${TINYASR}/silero_vad.onnx.gz`, sha256: "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13" },
+    },
+  },
 };
 const models = join(import.meta.dirname, "..", "models");
 
@@ -47,30 +58,46 @@ async function sha256Of(path) {
   return hash.digest("hex");
 }
 
-async function install(name, { release, archive, sha256, files }) {
+async function download(url, path, sha256) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`The download failed with status ${response.status}.`);
+  await pipeline(Readable.fromWeb(response.body), createWriteStream(path));
+  if ((await sha256Of(path)) !== sha256) throw new Error("The downloaded file is not the expected one.");
+}
+
+async function unpackArchive({ release, archive, sha256, files }, directory, ready) {
+  const packed = join(directory, "model.tar.bz2");
+  await download(`${RELEASES}/${release}/${archive}.tar.bz2`, packed, sha256);
+  // Windows has its own tar. The one of Git Bash reads "C:" as the name of another computer.
+  const tar = process.platform === "win32" ? "C:\\Windows\\System32\\tar.exe" : "tar";
+  const wanted = Object.keys(files).map((file) => `${archive}/${file}`);
+  const { status } = spawnSync(tar, ["-xjf", packed, "-C", ready, "--strip-components=1", ...wanted], { stdio: "inherit" });
+  if (status !== 0) throw new Error("The file could not be unpacked. On Linux, install bzip2.");
+  for (const [from, to] of Object.entries(files)) {
+    // Some files in the archive are readable only for their owner. The server runs as another user.
+    chmodSync(join(ready, from), 0o644);
+    renameSync(join(ready, from), join(ready, to));
+  }
+}
+
+async function unpackFiles({ packedFiles }, directory, ready) {
+  for (const [name, { url, sha256 }] of Object.entries(packedFiles)) {
+    const packed = join(directory, `${name}.gz`);
+    await download(url, packed, sha256);
+    await pipeline(createReadStream(packed), createGunzip(), createWriteStream(join(ready, name)));
+  }
+}
+
+async function install(name, model) {
   mkdirSync(models, { recursive: true });
   // Next to the target, because a file cannot be renamed to another disk.
   const ready = join(models, `${name}.new`);
   const target = join(models, name);
   const directory = mkdtempSync(join(tmpdir(), "shadow-model-"));
   try {
-    const response = await fetch(`${RELEASES}/${release}/${archive}.tar.bz2`);
-    if (!response.ok) throw new Error(`The download failed with status ${response.status}.`);
-    const packed = join(directory, "model.tar.bz2");
-    await pipeline(Readable.fromWeb(response.body), createWriteStream(packed));
-    if ((await sha256Of(packed)) !== sha256) throw new Error("The downloaded file is not the expected one.");
     rmSync(ready, { recursive: true, force: true });
     mkdirSync(ready);
-    // Windows has its own tar. The one of Git Bash reads "C:" as the name of another computer.
-    const tar = process.platform === "win32" ? "C:\\Windows\\System32\\tar.exe" : "tar";
-    const wanted = Object.keys(files).map((file) => `${archive}/${file}`);
-    const { status } = spawnSync(tar, ["-xjf", packed, "-C", ready, "--strip-components=1", ...wanted], { stdio: "inherit" });
-    if (status !== 0) throw new Error("The file could not be unpacked. On Linux, install bzip2.");
-    for (const [from, to] of Object.entries(files)) {
-      // Some files in the archive are readable only for their owner. The server runs as another user.
-      chmodSync(join(ready, from), 0o644);
-      renameSync(join(ready, from), join(ready, to));
-    }
+    await (model.packedFiles ? unpackFiles : unpackArchive)(model, directory, ready);
     rmSync(target, { recursive: true, force: true });
     renameSync(ready, target);
     console.log(`Installed: models/${name}`);

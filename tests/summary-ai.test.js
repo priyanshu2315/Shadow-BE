@@ -1,9 +1,10 @@
 import "./groq-env.js";
 import assert from "node:assert/strict";
 import { after, afterEach, mock, test } from "node:test";
+import { countTokens } from "../src/config/groq.js";
 import { closeByUser } from "../src/services/call-outcome.service.js";
 import { runChange } from "../src/services/change.service.js";
-import { summarize, toBlocks } from "../src/services/summary-ai.service.js";
+import { summarize, toBlocks, toLines } from "../src/services/summary-ai.service.js";
 import { generate } from "../src/services/summary.service.js";
 import { isAvailable } from "../src/services/transcriber.service.js";
 import { createTokenBudget } from "../src/utils/token-budget.js";
@@ -14,16 +15,17 @@ after(stop);
 
 const ANSWER = {
   overview: "The team planned the release.",
-  discussionPoints: ["Two bugs on the payment page"],
+  topics: [{ title: "Payment page", details: ["Rahul said that the payment page has two bugs."] }],
+  speakers: [{ name: "rahul sharma", points: ["Explained the bugs."] }, { name: "Somebody else", points: ["Was never there."] }],
   decisions: ["Release on Monday"],
   actionItems: [{ text: "Fix the payment bugs", owner: "Meera", dueDate: "Friday" }, { text: "Write notes", owner: null, dueDate: null }],
   mentions: [],
 };
 const SENTENCES = [
-  "Good morning, today we talk about the release of the app.",
-  "The payment page still has two bugs that Meera fixes by Friday.",
-  "Then we agree to release on Monday, not this week.",
-];
+  ["Meera", "Good morning, today we talk about the release of the app."],
+  ["Rahul Sharma", "The payment page still has two bugs that Meera fixes by Friday."],
+  ["Rahul Sharma", "Then we agree to release on Monday, not this week."],
+].map(([speaker, text]) => ({ speaker, text }));
 
 const realFetch = globalThis.fetch;
 const requests = [];
@@ -71,6 +73,19 @@ test("a text is divided without losing anything", () => {
   for (const block of blocks) assert.ok(block.length <= 400);
   assert.equal(blocks.join("\n"), lines.join("\n"));
   assert.equal(toBlocks(["x".repeat(1000)], 100).join(""), "x".repeat(1000));
+  // Hindi needs more tokens for the same number of letters.
+  const hindi = toBlocks([`Meera: ${"नमस्ते ".repeat(200)}`], 100, ["Meera"]);
+  for (const block of hindi) {
+    assert.ok(countTokens(block) <= 100);
+    assert.ok(block.startsWith("Meera: "));
+  }
+  assert.equal(hindi.map((block) => block.slice(7)).join(""), "नमस्ते ".repeat(200));
+});
+
+test("the text names everybody once per turn", () => {
+  assert.deepEqual(toLines([...SENTENCES, { speaker: null, text: "Yes." }, { speaker: null, text: "Bye." }]), [
+    `Meera: ${SENTENCES[0].text}`, `Rahul Sharma: ${SENTENCES[1].text} ${SENTENCES[2].text}`, "Yes.", "Bye.",
+  ]);
 });
 
 test("a long call is summarised in parts that are combined", async () => {
@@ -79,7 +94,9 @@ test("a long call is summarised in parts that are combined", async () => {
   const ask = async ({ instructions, text }) => {
     kinds.push(/one part of/.test(instructions) ? "part" : /notes about the parts/.test(instructions) ? "combine" : "whole");
     assert.ok(text.length <= 1200);
-    return { ...ANSWER, overview: `Notes ${kinds.length}` };
+    const own = [{ title: `Topic ${kinds.length}`, details: ["A detail."] }, ...ANSWER.topics];
+    const points = [`Point ${kinds.length}`];
+    return { ...ANSWER, overview: `Notes ${kinds.length}`, topics: own, speakers: [{ name: "Rahul Sharma", points }, ANSWER.speakers[1]] };
   };
   const options = { ask, maxTokens: 300, onStep: async () => { steps += 1; } };
   await summarize({ sentences: SENTENCES }, options);
@@ -91,7 +108,21 @@ test("a long call is summarised in parts that are combined", async () => {
   assert.equal(kinds.at(-1), "combine");
   assert.equal(summary.overview, `Notes ${kinds.length}`);
   assert.equal(steps, kinds.length);
-  await assert.rejects(summarize({ sentences: ["Hello.", "Bye."] }, options), { code: "INSUFFICIENT_CONTENT" });
+  // The details of every part stay. The same topic or person appears once.
+  const parts = kinds.filter((kind) => kind === "part").length;
+  assert.ok(parts > 2);
+  assert.equal(summary.topics.length, parts + 1);
+  assert.deepEqual(summary.discussionPoints, summary.topics.map(({ title }) => title));
+  assert.deepEqual(summary.speakers, [{ name: "Rahul Sharma", points: Array.from({ length: parts }, (_, i) => `Point ${i + 1}`) }]);
+  await assert.rejects(summarize({ sentences: [{ speaker: "Meera", text: "Hello. Bye." }] }, options), { code: "INSUFFICIENT_CONTENT" });
+});
+
+test("notes that cannot be made shorter are joined instead of asking forever", async () => {
+  let count = 0;
+  const ask = async () => { count += 1; return { ...ANSWER, overview: "Long. ".repeat(300) }; };
+  const summary = await summarize({ sentences: Array(20).fill(SENTENCES).flat() }, { ask, maxTokens: 300 });
+  assert.ok(count < 20);
+  assert.ok(summary.decisions.length > 1);
 });
 
 async function createEndedCall(sentences, settings) {
@@ -108,7 +139,7 @@ async function createEndedCall(sentences, settings) {
     data: { startAt: new Date(start), joinedAt: new Date(start), status: "COMPLETED", summaryEnabled: true, summaryStatus: "PENDING", leftAt: new Date(), ...settings },
   });
   await prisma.transcriptPart.createMany({
-    data: sentences.map((text, i) => ({ callId: id, text, startedAt: new Date(start + i * 5000), endedAt: new Date(start + i * 5000 + 4000) })),
+    data: sentences.map((sentence, i) => ({ callId: id, ...sentence, startedAt: new Date(start + i * 5000), endedAt: new Date(start + i * 5000 + 4000) })),
   });
   return { user, id };
 }
@@ -121,7 +152,7 @@ test("the text becomes a summary that its owner can read", async () => {
   assert.equal(requests.length, 1);
   assert.equal(url, "https://api.groq.com/openai/v1/chat/completions");
   assert.equal(headers.authorization, "Bearer test-key");
-  assert.equal(body.messages[1].content, SENTENCES.join("\n"));
+  assert.equal(body.messages[1].content, toLines(SENTENCES).join("\n"));
   assert.match(body.messages[0].content, /Priyanshu/);
   // Only the text and the names leave the server.
   assert.ok(![user.email, id, "Daily standup", "bridge.example.com"].some((value) => JSON.stringify(body).includes(value)));
@@ -129,6 +160,9 @@ test("the text becomes a summary that its owner can read", async () => {
   const summary = await user.api("GET", `/summaries/${id}`);
   assert.equal(summary.status, "READY");
   assert.equal(summary.content.overview, ANSWER.overview);
+  assert.deepEqual(summary.content.topics, ANSWER.topics);
+  // Written as Bridge shows the name, and nobody who did not speak.
+  assert.deepEqual(summary.content.speakers, [{ name: "Rahul Sharma", points: ["Explained the bugs."] }]);
   assert.equal(summary.content.isSimulated, false);
   assert.deepEqual(summary.content.actionItems[1], { text: "Write notes", owner: "Unassigned", dueDate: "No deadline stated" });
 });
@@ -152,7 +186,7 @@ test("a call that ended without a summary can still get one from its text", asyn
 });
 
 test("a call with almost no text has no summary, and nothing is sent", async () => {
-  const { user, id } = await createEndedCall(["Hello?"]);
+  const { user, id } = await createEndedCall([{ text: "Hello?" }]);
   answerWith({});
   await generate(id);
   assert.equal(requests.length, 0);
@@ -169,7 +203,7 @@ test("problems of the AI service: waits, explains, and never logs the text", asy
     const { status, reason, canRetry } = await user.api("GET", `/summaries/${id}`);
     return [status, reason, canRetry];
   };
-  const echo = { error: { code: "problem", message: SENTENCES[1], failed_generation: SENTENCES[1] } };
+  const echo = { error: { code: "problem", message: SENTENCES[1].text, failed_generation: SENTENCES[1].text } };
 
   answerWith({ status: 401, json: echo });
   await generate(id);

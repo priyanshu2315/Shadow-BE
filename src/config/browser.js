@@ -29,25 +29,50 @@ function provideSilentMicrophone(context, origin) {
   }, origin);
 }
 
-// Copies the sound of the other participants to `hear`, as samples from -1 to 1 in a rate of
-// `sampleRate`. Bridge plays it as before; the browser stays mute. Silence is left out.
-async function copySound(context, origin, { sampleRate, hear }) {
-  await context.exposeBinding("shadowHear", (_source, data) => {
+const MAX_NAME_LENGTH = 100;
+
+// A name comes from the page, and everybody chooses their own.
+export const cleanName = (name) =>
+  (typeof name === "string" && name.replace(/[\s\p{C}]+/gu, " ").trim().slice(0, MAX_NAME_LENGTH).trim()) || null;
+
+// Copies the sound of the other participants, as samples from -1 to 1 in a rate of `sampleRate`.
+// `hear(samples)` receives everybody together, `hearSpeaker(samples, { id, name })` each one alone.
+// Bridge plays it as before; the browser stays mute. Silence is left out.
+// `speakerSource`: a function of the page that lists its sound tracks with names.
+async function copySound(context, origin, { sampleRate, hear, hearSpeaker, speakerSource }) {
+  await context.exposeBinding("shadowHear", (_source, data, speaker) => {
     if (typeof data !== "string" || data.length > 50_000) return;
     const bytes = Buffer.from(data, "base64");
     const samples = new Float32Array(Math.floor(bytes.length / 2));
     for (let i = 0; i < samples.length; i += 1) samples[i] = bytes.readInt16LE(i * 2) / 32768;
-    hear(samples);
+    if (!speaker) hear(samples);
+    else if (typeof speaker.id === "string") hearSpeaker?.(samples, { id: speaker.id.slice(0, 100), name: cleanName(speaker.name) });
   });
-  await context.addInitScript(({ origin, sampleRate }) => {
+  await context.addInitScript(({ origin, sampleRate, speakerSource }) => {
     const Original = globalThis.RTCPeerConnection;
     if (globalThis.location.origin !== origin || !Original) return;
     const send = globalThis.shadowHear;
     const known = new Set();
+    let audio;
     let mixer;
 
-    const createMixer = () => {
-      const audio = new globalThis.AudioContext({ sampleRate });
+    // The name that Bridge shows for the participant of this track.
+    const nameOf = (track) => {
+      try {
+        const path = speakerSource.split(".");
+        const method = path.pop();
+        const owner = path.reduce((value, key) => value?.[key], globalThis);
+        const found = owner?.[method]?.().find((source) => source.track_id === track.id);
+        if (!found?.display_name) return null;
+        // For example a video that somebody plays while sharing the screen.
+        return found.audio_kind === "shared_audio" ? found.display_name + " (shared sound)" : found.display_name;
+      } catch {
+        return null;
+      }
+    };
+
+    // Sends what is connected to the returned node. Without a track it is the sound of everybody.
+    const createSender = (track) => {
       // Needs no extra script file, which the page could forbid.
       const node = audio.createScriptProcessor(8192, 1, 1);
       let quietBlocks = 0;
@@ -64,26 +89,31 @@ async function copySound(context, origin, { sampleRate, hear }) {
         if (quietBlocks > 2) return;
         let text = "";
         for (const byte of new Uint8Array(samples.buffer)) text += String.fromCharCode(byte);
-        send(globalThis.btoa(text)).catch(() => {});
+        send(globalThis.btoa(text), track && { id: track.id, name: nameOf(track) }).catch(() => {});
       };
       node.connect(audio.destination);
-      return { audio, node };
+      return node;
     };
 
     const listen = (track) => {
       if (track.kind !== "audio" || known.has(track)) return;
       known.add(track);
-      mixer ??= createMixer();
+      audio ??= new globalThis.AudioContext({ sampleRate });
+      mixer ??= createSender();
       const stream = new globalThis.MediaStream([track]);
       // Chromium delivers the sound of a call only while an element plays it.
       const player = new globalThis.Audio();
       player.muted = true;
       player.srcObject = stream;
       player.play().catch(() => {});
-      const source = mixer.audio.createMediaStreamSource(stream);
-      source.connect(mixer.node);
+      const source = audio.createMediaStreamSource(stream);
+      const own = createSender(track);
+      source.connect(mixer);
+      source.connect(own);
       track.addEventListener("ended", () => {
         source.disconnect();
+        own.disconnect();
+        own.onaudioprocess = null;
         player.srcObject = null;
         known.delete(track);
       });
@@ -102,12 +132,12 @@ async function copySound(context, origin, { sampleRate, hear }) {
         });
       }
     };
-  }, { origin, sampleRate });
+  }, { origin, sampleRate, speakerSource });
 }
 
 // Opens a separate browser for one Bridge session, so users never share cookies and
 // closing it frees everything. The page gets no camera, no microphone and no loudspeaker.
-// `sound`: { sampleRate, hear } receives what the others say.
+// `sound`: receives what the others say, see copySound.
 export async function openBrowser(origin, { agentToken, headless = true, allowPreviewTab = false, silentMicrophone = false, sound = null } = {}) {
   const browser = await chromium.launch({
     headless,
